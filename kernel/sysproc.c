@@ -14,6 +14,7 @@
 #include <brk/vmalloc.h>
 #include <uapi/asm-generic/siginfo.h>
 #include <uapi/errno.h>
+#include <uapi/linux/prctl.h>
 #include <uapi/linux/sched.h>
 #include <uapi/linux/wait.h>
 #include <uapi/proc.h>
@@ -1017,4 +1018,100 @@ long sys_get_robust_list(const struct syscall_ctx *ctx)
 	    copy_to_user(ulen, &len, sizeof(len)))
 		return -EFAULT;
 	return 0;
+}
+
+long sys_prctl(const struct syscall_ctx *ctx)
+{
+	int option = syscall_arg_int(ctx, 0);
+	unsigned long arg2 = (unsigned long)syscall_arg_raw(ctx, 1);
+	struct process *process = current_process();
+
+	switch (option) {
+	case PR_SET_NAME: {
+		char name[16];
+
+		if (!arg2 ||
+		    copy_from_user(name, (const void *)arg2, sizeof(name)))
+			return -EFAULT;
+		name[sizeof(name) - 1] = '\0';
+		strlcpy(process->name, name, sizeof(process->name));
+		return 0;
+	}
+	case PR_GET_NAME: {
+		char name[16] = { 0 };
+
+		if (!arg2)
+			return -EFAULT;
+		strlcpy(name, process->name, sizeof(name));
+		if (copy_to_user((void *)arg2, name, sizeof(name)))
+			return -EFAULT;
+		return 0;
+	}
+	case PR_SET_PDEATHSIG:
+	case PR_SET_DUMPABLE:
+		return 0;
+	case PR_GET_PDEATHSIG:
+		if (arg2 &&
+		    copy_to_user((void *)arg2, &(int){ 0 }, sizeof(int)))
+			return -EFAULT;
+		return 0;
+	case PR_GET_DUMPABLE:
+		return 1;
+	case PR_SET_NO_NEW_PRIVS:
+		if (arg2 != 1)
+			return -EINVAL;
+		return 0;
+	case PR_GET_NO_NEW_PRIVS:
+		return 0;
+	default:
+		return -EINVAL;
+	}
+}
+
+long sys_getcpu(const struct syscall_ctx *ctx)
+{
+	unsigned int *ucpu = syscall_arg_ptr(ctx, 0);
+	unsigned int *unode = syscall_arg_ptr(ctx, 1);
+	unsigned int cpu = (unsigned int)current_thread()->cpu;
+	unsigned int node = 0;
+
+	if (ucpu && copy_to_user(ucpu, &cpu, sizeof(cpu)))
+		return -EFAULT;
+	if (unode && copy_to_user(unode, &node, sizeof(node)))
+		return -EFAULT;
+	return 0;
+}
+
+long sys_sched_get_priority_max(const struct syscall_ctx *ctx)
+{
+	int policy = syscall_arg_int(ctx, 0);
+
+	switch (policy) {
+	case SCHED_FIFO:
+	case SCHED_RR:
+		return 99;
+	case SCHED_NORMAL:
+	case SCHED_BATCH:
+	case SCHED_IDLE:
+		return 0;
+	default:
+		return -EINVAL;
+	}
+}
+
+long sys_sched_get_priority_min(const struct syscall_ctx *ctx)
+{
+	int policy = syscall_arg_int(ctx, 0);
+
+	switch (policy) {
+	case SCHED_FIFO:
+	case SCHED_RR:
+		return 1;
+	case SCHED_NORMAL:
+	case SCHED_BATCH:
+	case SCHED_IDLE:
+		return 0;
+	default:
+		return -EINVAL;
+	}
 }

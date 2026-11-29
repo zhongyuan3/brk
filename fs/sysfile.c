@@ -34,6 +34,7 @@
 #include <uapi/fcntl.h>
 #include <uapi/linux/dirent.h>
 #include <uapi/linux/fcntl.h>
+#include <uapi/linux/fs.h>
 #include <uapi/linux/stat.h>
 #include <uapi/sysinfo.h>
 #include <uapi/time.h>
@@ -1276,4 +1277,64 @@ long sys_sync(const struct syscall_ctx *ctx)
 	(void)ctx;
 	sync_all_filesystems();
 	return 0;
+}
+
+long sys_fchmod(const struct syscall_ctx *ctx)
+{
+	int fd = syscall_arg_int(ctx, 0);
+	umode_t mode = syscall_arg_raw(ctx, 1);
+	struct iattr attr = {
+		.valid = ATTR_MODE,
+		.mode = mode & 07777,
+	};
+
+	return setattr_fd(fd, &attr);
+}
+
+long sys_fchown(const struct syscall_ctx *ctx)
+{
+	int fd = syscall_arg_int(ctx, 0);
+	long uid = syscall_arg_int(ctx, 1);
+	long gid = syscall_arg_int(ctx, 2);
+	struct iattr attr;
+
+	chown_attr_init(&attr, uid, gid);
+	if (!attr.valid)
+		return 0;
+	return setattr_fd(fd, &attr);
+}
+
+long sys_fchmodat(const struct syscall_ctx *ctx)
+{
+	int dirfd = syscall_arg_int(ctx, 0);
+	const char *path = syscall_arg_ptr(ctx, 1);
+	umode_t mode = syscall_arg_raw(ctx, 2);
+	struct iattr attr = {
+		.valid = ATTR_MODE,
+		.mode = mode & 07777,
+	};
+
+	return setattr_path_at(dirfd, path, &attr, LOOKUP_FOLLOW);
+}
+
+long sys_faccessat(const struct syscall_ctx *ctx)
+{
+	int dirfd = syscall_arg_int(ctx, 0);
+	const char *path = syscall_arg_ptr(ctx, 1);
+	int mode = syscall_arg_int(ctx, 2);
+
+	return access_path_at(dirfd, path, mode, LOOKUP_FOLLOW);
+}
+
+long sys_renameat2(const struct syscall_ctx *ctx)
+{
+	int olddirfd = syscall_arg_int(ctx, 0);
+	const char *oldpath = syscall_arg_ptr(ctx, 1);
+	int newdirfd = syscall_arg_int(ctx, 2);
+	const char *newpath = syscall_arg_ptr(ctx, 3);
+	unsigned int flags = (unsigned int)syscall_arg_raw(ctx, 4);
+
+	if (flags & ~(RENAME_NOREPLACE | RENAME_EXCHANGE | RENAME_WHITEOUT))
+		return -EINVAL;
+	return do_renameat(olddirfd, oldpath, newdirfd, newpath, flags);
 }

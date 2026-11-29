@@ -52,6 +52,15 @@ static const struct syscall_desc systable[__NR_syscalls] = {
 	[__NR_truncate] = SYSCALL_DESC("truncate", 2, 0, 0, sys_trunc),
 	[__NR_ftruncate] = SYSCALL_DESC("ftruncate", 2, 0, 0, sys_trunc_fd),
 	[__NR_fallocate] = SYSCALL_DESC("fallocate", 4, 0, 0, sys_prealloc),
+	[__NR_faccessat] = SYSCALL_DESC("faccessat", 3, 0, 0, sys_faccessat),
+	[__NR_faccessat2] = SYSCALL_DESC("faccessat2", 4, 0, 0, sys_access),
+	[__NR_fchmod] = SYSCALL_DESC("fchmod", 2, 0, 0, sys_fchmod),
+	[__NR_fchmodat] = SYSCALL_DESC("fchmodat", 3, 0, 0, sys_fchmodat),
+	[__NR_fchmodat2] = SYSCALL_DESC("fchmodat2", 4, 0, 0, sys_chmod),
+	[__NR_fchown] = SYSCALL_DESC("fchown", 3, 0, 0, sys_fchown),
+	[__NR_fchownat] = SYSCALL_DESC("fchownat", 5, 0, 0, sys_chown),
+	[__NR_utimensat] = SYSCALL_DESC("utimensat", 4, 0, 0, sys_set_ftime),
+	[__NR_renameat2] = SYSCALL_DESC("renameat2", 5, 0, 0, sys_renameat2),
 	[__NR_openat] = SYSCALL_DESC("openat", 4, 0, 0, sys_open),
 	[__NR_newfstatat] = SYSCALL_DESC("newfstatat", 4, 0, 0, sys_stat),
 	[__NR_fstat] = SYSCALL_DESC("fstat", 2, 0, 0, sys_fstat),
@@ -82,6 +91,10 @@ static const struct syscall_desc systable[__NR_syscalls] = {
 	[__NR_mprotect] = SYSCALL_DESC("mprotect", 3, 0, 0, sys_mprotect),
 	[__NR_munmap] = SYSCALL_DESC("munmap", 2, 0, 0, sys_munmap),
 	[__NR_madvise] = SYSCALL_DESC("madvise", 3, 0, 0, sys_madvise),
+	[__NR_mlock] = SYSCALL_DESC("mlock", 2, 0, 0, sys_mlock),
+	[__NR_munlock] = SYSCALL_DESC("munlock", 2, 0, 0, sys_munlock),
+	[__NR_mlockall] = SYSCALL_DESC("mlockall", 1, 0, 0, sys_mlockall),
+	[__NR_munlockall] = SYSCALL_DESC("munlockall", 0, 0, 0, sys_munlockall),
 	[__NR_msync] = SYSCALL_DESC("msync", 3, 0, 0, sys_msync),
 
 	[__NR_clone] = SYSCALL_DESC("clone", 5, 0, 0, sys_clone),
@@ -119,6 +132,13 @@ static const struct syscall_desc systable[__NR_syscalls] = {
 				       sys_pselect6),
 	[__NR_sched_getaffinity] = SYSCALL_DESC("sched_getaffinity", 3, 0, 0,
 						sys_sched_getaffinity),
+	[__NR_sched_get_priority_max] = SYSCALL_DESC(
+		"sched_get_priority_max", 1, 0, 0, sys_sched_get_priority_max),
+	[__NR_sched_get_priority_min] = SYSCALL_DESC(
+		"sched_get_priority_min", 1, 0, 0, sys_sched_get_priority_min),
+	[__NR_getcpu] = SYSCALL_DESC("getcpu", 2, 0, 0, sys_getcpu),
+	[__NR_prctl] = SYSCALL_DESC("prctl", 5, 0, 0, sys_prctl),
+	[__NR_getrandom] = SYSCALL_DESC("getrandom", 3, 0, 0, sys_getrandom),
 
 	[__NR_set_tid_address] =
 		SYSCALL_DESC("set_tid_address", 1, 0, 0, sys_set_tid_address),

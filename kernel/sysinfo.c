@@ -2,6 +2,7 @@
 #include <brk/kernel.h>
 #include <brk/ktime.h>
 #include <brk/process.h>
+#include <brk/rand.h>
 #include <brk/spinlock.h>
 #include <brk/string.h>
 #include <brk/syscall.h>
@@ -11,6 +12,7 @@
 #include <brk/uaccess.h>
 #include <uapi/asm-generic/resource.h>
 #include <uapi/errno.h>
+#include <uapi/linux/random.h>
 #include <uapi/linux/sysinfo.h>
 #include <uapi/linux/utsname.h>
 
@@ -144,4 +146,26 @@ long sys_setrlimit(const struct syscall_ctx *ctx)
 	if (copy_from_user(&new_rl, unew, sizeof(new_rl)))
 		return -EFAULT;
 	return do_prlimit(0, resource, &new_rl, NULL);
+}
+
+long sys_getrandom(const struct syscall_ctx *ctx)
+{
+	void *ubuf = syscall_arg_ptr(ctx, 0);
+	size_t len = syscall_arg_size(ctx, 1);
+	unsigned int flags = (unsigned int)syscall_arg_raw(ctx, 2);
+	size_t done = 0;
+
+	if (flags & ~(GRND_NONBLOCK | GRND_RANDOM | GRND_INSECURE))
+		return -EINVAL;
+
+	while (done < len) {
+		u32 word = rand_u32();
+		size_t n = len - done < sizeof(word) ? len - done :
+						       sizeof(word);
+
+		if (copy_to_user((u8 *)ubuf + done, &word, n))
+			return -EFAULT;
+		done += n;
+	}
+	return (long)len;
 }

@@ -1409,3 +1409,35 @@ long sys_madvise(const struct syscall_ctx *ctx)
 		return -EINVAL;
 	}
 }
+
+long sys_mlock(const struct syscall_ctx *ctx)
+{
+	user_addr_t addr = syscall_arg_raw(ctx, 0);
+	size_t len = (size_t)syscall_arg_raw(ctx, 1);
+
+	if (!len || addr > USER_SPACE_SIZE_MAX ||
+	    len > USER_SPACE_SIZE_MAX - addr)
+		return -EINVAL;
+	/* No swap: every mapped page is effectively resident. */
+	return 0;
+}
+
+long sys_munlock(const struct syscall_ctx *ctx)
+{
+	return sys_mlock(ctx);
+}
+
+long sys_mlockall(const struct syscall_ctx *ctx)
+{
+	unsigned int flags = (unsigned int)syscall_arg_raw(ctx, 0);
+
+	if (flags & ~(MCL_CURRENT | MCL_FUTURE | MCL_ONFAULT))
+		return -EINVAL;
+	return 0;
+}
+
+long sys_munlockall(const struct syscall_ctx *ctx)
+{
+	(void)ctx;
+	return 0;
+}
