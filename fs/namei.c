@@ -124,14 +124,17 @@ retry:
 
 	fmode_t fmode = 0;
 
-	if (flags == O_RDONLY)
+	switch (flags & O_ACCMODE) {
+	case O_RDONLY:
 		fmode = FMODE_READ;
-
-	if (flags & O_WRONLY)
+		break;
+	case O_WRONLY:
 		fmode = FMODE_WRITE;
-
-	if (flags & O_RDWR)
+		break;
+	case O_RDWR:
 		fmode = FMODE_READ | FMODE_WRITE;
+		break;
+	}
 
 	struct inode *file_inode = dentry_inode(path.dentry);
 
