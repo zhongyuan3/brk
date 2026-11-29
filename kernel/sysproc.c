@@ -99,7 +99,7 @@ long sys_exit_all(const struct syscall_ctx *ctx)
 	return 0;
 }
 
-long sys_create_thread(const struct syscall_ctx *ctx)
+long sys_create_thr(const struct syscall_ctx *ctx)
 {
 	struct __brk_thread_create_args args;
 	struct thread *thread;
@@ -134,7 +134,7 @@ long sys_create_thread(const struct syscall_ctx *ctx)
 	return (u64)thread->tid;
 }
 
-long sys_send_signal(const struct syscall_ctx *ctx)
+long sys_send_sig(const struct syscall_ctx *ctx)
 {
 	pid_t pid = syscall_arg_int(ctx, 0);
 	int sig = syscall_arg_int(ctx, 1);
@@ -262,7 +262,7 @@ long sys_set_gid_real(const struct syscall_ctx *ctx)
 	return (u64)ret;
 }
 
-long sys_set_uid_effective(const struct syscall_ctx *ctx)
+long sys_set_uid_eff(const struct syscall_ctx *ctx)
 {
 	struct process *process = current_process();
 	int uid = syscall_arg_int(ctx, 0);
@@ -286,7 +286,7 @@ long sys_set_uid_effective(const struct syscall_ctx *ctx)
 	return (u64)ret;
 }
 
-long sys_set_gid_effective(const struct syscall_ctx *ctx)
+long sys_set_gid_eff(const struct syscall_ctx *ctx)
 {
 	struct process *process = current_process();
 	int gid = syscall_arg_int(ctx, 0);
@@ -307,7 +307,7 @@ long sys_set_gid_effective(const struct syscall_ctx *ctx)
 	return (u64)ret;
 }
 
-long sys_set_uid_saved(const struct syscall_ctx *ctx)
+long sys_set_uid_sav(const struct syscall_ctx *ctx)
 {
 	struct process *process = current_process();
 	int uid = syscall_arg_int(ctx, 0);
@@ -326,7 +326,7 @@ long sys_set_uid_saved(const struct syscall_ctx *ctx)
 	return (u64)ret;
 }
 
-long sys_set_gid_saved(const struct syscall_ctx *ctx)
+long sys_set_gid_sav(const struct syscall_ctx *ctx)
 {
 	struct process *process = current_process();
 	int gid = syscall_arg_int(ctx, 0);

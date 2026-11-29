@@ -549,7 +549,7 @@ void sigaction_table_copy(struct __brk_sigaction_table *dst,
 	spin_unlock_irqrestore(&src->lock, sflags);
 }
 
-long sys_set_signal(const struct syscall_ctx *ctx)
+long sys_set_sigact(const struct syscall_ctx *ctx)
 {
 	int sig = syscall_arg_int(ctx, 0);
 	const struct __brk_sigaction *act = syscall_arg_ptr(ctx, 1);
@@ -567,7 +567,7 @@ long sys_set_sigmask(const struct syscall_ctx *ctx)
 	return signal_do_sigprocmask(current_thread(), how, set, oldset);
 }
 
-long sys_get_pending(const struct syscall_ctx *ctx)
+long sys_get_sigpend(const struct syscall_ctx *ctx)
 {
 	struct thread *thread = current_thread();
 	sigset_t *uset = syscall_arg_ptr(ctx, 0);
@@ -586,7 +586,7 @@ long sys_get_pending(const struct syscall_ctx *ctx)
 	return 0;
 }
 
-long sys_wait_signal(const struct syscall_ctx *ctx)
+long sys_wait_sig(const struct syscall_ctx *ctx)
 {
 	const sigset_t *uset = syscall_arg_ptr(ctx, 0);
 	const struct __brk_timespec *utimeout = syscall_arg_ptr(ctx, 1);
@@ -704,7 +704,7 @@ long sys_wait_signal(const struct syscall_ctx *ctx)
 	return (u64)sig;
 }
 
-long sys_restore_context(const struct syscall_ctx *ctx)
+long sys_restore_ctx(const struct syscall_ctx *ctx)
 {
 	(void)ctx;
 	return signal_do_sigreturn(current_thread());

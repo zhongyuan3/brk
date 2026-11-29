@@ -401,7 +401,7 @@ long sys_stat_fs(const struct syscall_ctx *ctx)
 	return 0;
 }
 
-long sys_preallocate(const struct syscall_ctx *ctx)
+long sys_prealloc(const struct syscall_ctx *ctx)
 {
 	int fd = syscall_arg_int(ctx, 0);
 	int mode = syscall_arg_int(ctx, 1);
@@ -610,7 +610,7 @@ long sys_dup(const struct syscall_ctx *ctx)
 	return fdtable_dup_fd(&task->process->fdtable, oldfd);
 }
 
-long sys_dup_to(const struct syscall_ctx *ctx)
+long sys_dup_fd(const struct syscall_ctx *ctx)
 {
 	int oldfd = syscall_arg_int(ctx, 0);
 	int newfd = syscall_arg_int(ctx, 1);
@@ -768,7 +768,7 @@ long sys_ioctl(const struct syscall_ctx *ctx)
 	return (u64)(long)ret;
 }
 
-long sys_truncate_fd(const struct syscall_ctx *ctx)
+long sys_trunc_fd(const struct syscall_ctx *ctx)
 {
 	int fd = syscall_arg_int(ctx, 0);
 	loff_t length = (loff_t)syscall_arg_raw(ctx, 1);
@@ -792,7 +792,7 @@ long sys_truncate_fd(const struct syscall_ctx *ctx)
 	return ret;
 }
 
-long sys_truncate(const struct syscall_ctx *ctx)
+long sys_trunc(const struct syscall_ctx *ctx)
 {
 	const char *pathname = syscall_arg_ptr(ctx, 0);
 	loff_t length = (loff_t)syscall_arg_raw(ctx, 1);
@@ -1040,7 +1040,7 @@ long sys_chown(const struct syscall_ctx *ctx)
 	return setattr_path_at(dirfd, path, &attr, lookup_flags);
 }
 
-long sys_set_file_times(const struct syscall_ctx *ctx)
+long sys_set_ftime(const struct syscall_ctx *ctx)
 {
 	int dirfd = syscall_arg_int(ctx, 0);
 	const char *path = syscall_arg_ptr(ctx, 1);

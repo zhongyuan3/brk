@@ -32,7 +32,7 @@ static int socket_from_fd(int fd, struct file **filep, struct socket **sockp)
 	return 0;
 }
 
-long sys_create_socket(const struct syscall_ctx *ctx)
+long sys_create_sock(const struct syscall_ctx *ctx)
 {
 	int family = syscall_arg_int(ctx, 0);
 	int type = syscall_arg_int(ctx, 1);
@@ -119,7 +119,7 @@ long sys_connect(const struct syscall_ctx *ctx)
 	return err;
 }
 
-long sys_send_to(const struct syscall_ctx *ctx)
+long sys_send_sock(const struct syscall_ctx *ctx)
 {
 	int fd = syscall_arg_int(ctx, 0);
 	const void *buf = syscall_arg_ptr(ctx, 1);
@@ -153,7 +153,7 @@ long sys_send_to(const struct syscall_ctx *ctx)
 	return err;
 }
 
-long sys_recv_from(const struct syscall_ctx *ctx)
+long sys_recv_sock(const struct syscall_ctx *ctx)
 {
 	int fd = syscall_arg_int(ctx, 0);
 	void *buf = syscall_arg_ptr(ctx, 1);
@@ -344,17 +344,17 @@ static u64 sys_getname(const struct syscall_ctx *ctx, bool peer)
 	return err;
 }
 
-long sys_get_sock_addr(const struct syscall_ctx *ctx)
+long sys_get_sockaddr(const struct syscall_ctx *ctx)
 {
 	return sys_getname(ctx, false);
 }
 
-long sys_get_peer_addr(const struct syscall_ctx *ctx)
+long sys_get_peeraddr(const struct syscall_ctx *ctx)
 {
 	return sys_getname(ctx, true);
 }
 
-long sys_set_sock_opt(const struct syscall_ctx *ctx)
+long sys_set_sockopt(const struct syscall_ctx *ctx)
 {
 	int fd = syscall_arg_int(ctx, 0);
 	int level = syscall_arg_int(ctx, 1);
@@ -405,7 +405,7 @@ long sys_set_sock_opt(const struct syscall_ctx *ctx)
 	return err;
 }
 
-long sys_get_sock_opt(const struct syscall_ctx *ctx)
+long sys_get_sockopt(const struct syscall_ctx *ctx)
 {
 	int fd = syscall_arg_int(ctx, 0);
 	int level = syscall_arg_int(ctx, 1);

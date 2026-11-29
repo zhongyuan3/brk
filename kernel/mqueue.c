@@ -681,7 +681,7 @@ out:
 	return err;
 }
 
-long sys_mq_open(const struct syscall_ctx *ctx)
+long sys_open_mq(const struct syscall_ctx *ctx)
 {
 	const char *name = syscall_arg_ptr(ctx, 0);
 	int oflag = syscall_arg_int(ctx, 1);
@@ -691,7 +691,7 @@ long sys_mq_open(const struct syscall_ctx *ctx)
 	return mqueue_open(name, oflag, mode, attr);
 }
 
-long sys_mq_unlink(const struct syscall_ctx *ctx)
+long sys_unlink_mq(const struct syscall_ctx *ctx)
 {
 	const char *name = syscall_arg_ptr(ctx, 0);
 
@@ -713,7 +713,7 @@ static struct mqueue_file *mqueue_get_file(int fd, struct file **filep)
 	return file->private_data;
 }
 
-long sys_mq_send(const struct syscall_ctx *ctx)
+long sys_send_mq(const struct syscall_ctx *ctx)
 {
 	int fd = syscall_arg_int(ctx, 0);
 	const char *msg = syscall_arg_ptr(ctx, 1);
@@ -732,7 +732,7 @@ long sys_mq_send(const struct syscall_ctx *ctx)
 	return ret;
 }
 
-long sys_mq_receive(const struct syscall_ctx *ctx)
+long sys_recv_mq(const struct syscall_ctx *ctx)
 {
 	int fd = syscall_arg_int(ctx, 0);
 	char *msg = syscall_arg_ptr(ctx, 1);
@@ -751,7 +751,7 @@ long sys_mq_receive(const struct syscall_ctx *ctx)
 	return ret;
 }
 
-long sys_mq_getattr(const struct syscall_ctx *ctx)
+long sys_get_mqattr(const struct syscall_ctx *ctx)
 {
 	int fd = syscall_arg_int(ctx, 0);
 	struct __brk_mq_attr *attr = syscall_arg_ptr(ctx, 1);
@@ -767,7 +767,7 @@ long sys_mq_getattr(const struct syscall_ctx *ctx)
 	return ret;
 }
 
-long sys_mq_setattr(const struct syscall_ctx *ctx)
+long sys_set_mqattr(const struct syscall_ctx *ctx)
 {
 	int fd = syscall_arg_int(ctx, 0);
 	const struct __brk_mq_attr *newattr = syscall_arg_ptr(ctx, 1);

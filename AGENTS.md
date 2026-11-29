@@ -65,11 +65,22 @@ rootfs, QEMU launch, and tests live in the sibling `../brk-user` repo.
 
 ## Syscalls and UAPI
 
+- Syscall names are `SYS_<VERB>_<OBJECT>` in upper case; handlers are
+  `sys_<verb>_<object>`.  The object may be elided when it is the primary
+  argument (for example `READ`, `CONNECT`, `POLL`).  Message-queue verbs come
+  first (`OPEN_MQ`, `SEND_MQ`), never `MQ_OPEN`.
+- The abbreviation table is frozen.  New syscalls must reuse these exact
+  tokens and must not introduce synonyms: `PROC`, `THR`, `SIG`, `SIGACT`,
+  `SIGMASK`, `SIGPEND`, `CLK`, `SOCK`, `SOCKADDR`, `PEERADDR`, `SOCKOPT`,
+  `CTX`, `MQ`, `ATTR`, `EFF`, `SAV`, `PREALLOC`, `TRUNC`, `FTIME`, `SYSINFO`,
+  `DIR`, `FD`, `IOV`.  Extending the table is an ABI naming change, not an
+  implementation detail.
 - Adding a syscall touches four places:
   `arch/riscv/include/uapi/asm/syscall.h` (`__NR_*`, dense numbering, update
   `__NR_SYSCALL_MAX`), `include/uapi/syscall.h` (`SYS_*`),
   `include/brk/syscall.h` (`sys_*` prototype), and `kernel/syscall.c`
-  (`systable`; a `static_assert` checks its size).
+  (`systable`; a `static_assert` checks its size).  The `systable` descriptor
+  string is the lowercase syscall name.
 - Handlers are `long sys_foo(const struct syscall_ctx *ctx)` and read
   arguments through the `syscall_arg_*()` helpers.
 - Syscall numbers are internal and get repacked; use the `SYS_*` names rather

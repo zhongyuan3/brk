@@ -39,7 +39,7 @@ static int clock_now(int clockid, ktime_t *now)
 	}
 }
 
-long sys_get_clock(const struct syscall_ctx *ctx)
+long sys_get_clk(const struct syscall_ctx *ctx)
 {
 	int clockid = syscall_arg_int(ctx, 0);
 	struct __brk_timespec *ut = syscall_arg_ptr(ctx, 1);
@@ -60,7 +60,7 @@ long sys_get_clock(const struct syscall_ctx *ctx)
 	return 0;
 }
 
-long sys_set_clock(const struct syscall_ctx *ctx)
+long sys_set_clk(const struct syscall_ctx *ctx)
 {
 	int clockid = syscall_arg_int(ctx, 0);
 	const struct __brk_timespec *ut = syscall_arg_ptr(ctx, 1);
@@ -82,7 +82,7 @@ long sys_set_clock(const struct syscall_ctx *ctx)
 	return (u64)(long)ktime_set_realtime(t);
 }
 
-long sys_sleep_clock(const struct syscall_ctx *ctx)
+long sys_sleep_clk(const struct syscall_ctx *ctx)
 {
 	int clockid = syscall_arg_int(ctx, 0);
 	int flags = syscall_arg_int(ctx, 1);

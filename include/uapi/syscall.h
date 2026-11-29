@@ -4,7 +4,7 @@
  * Naming rules:
  *
  *   1. verb_OBJECT, upper case, words separated by underscores
- *      (GET_PROC, SET_UMASK, CREATE_THREAD).
+ *      (GET_PROC, SET_UMASK, CREATE_THR).
  *   2. Numbers follow the table order: entries are grouped by
  *      subsystem and numbered densely from 0.  When an entry is
  *      withdrawn, the table is repacked.  Kernel, libc and the
@@ -18,7 +18,28 @@
  *   5. Names that denote a whole concept are kept whole (FUTEX,
  *      IOCTL, MMAP).
  *   6. _FD marks the fd-based twin of a path operation
- *      (TRUNCATE / TRUNCATE_FD).
+ *      (TRUNC / TRUNC_FD).
+ *   7. Abbreviations are frozen.  New syscalls must use these exact
+ *      tokens and must not introduce synonyms.  Message-queue verbs
+ *      come first: OPEN_MQ, SEND_MQ, never MQ_OPEN.
+ *
+ * Frozen abbreviations:
+ *
+ *   PROC     process            THR      thread
+ *   SIG      signal             SIGACT   sigaction
+ *   SIGMASK  signal mask        SIGPEND  pending signal
+ *   CLK      clock              CTX      context
+ *   SOCK     socket             SOCKADDR socket address
+ *   PEERADDR peer address       SOCKOPT  socket option
+ *   MQ       message queue      ATTR     attribute
+ *   EFF      effective          SAV      saved
+ *   PREALLOC preallocate        TRUNC    truncate
+ *   FTIME    file times         SYSINFO  system info
+ *   DIR      directory          FD       file descriptor
+ *   IOV      iovec
+ *
+ * Extending this table is an ABI naming change, not an implementation
+ * detail.
  *
  * Path resolution is uniform: every path operation takes a (dirfd,
  * path) pair, with AT_FDCWD for absolute paths.  The old *_AT
@@ -55,20 +76,20 @@
 /* int sys_dup(int oldfd) */
 #define SYS_DUP __NR_DUP
 
-/* int sys_dup_to(int oldfd, int newfd, int flags) */
-#define SYS_DUP_TO __NR_DUP_TO
+/* int sys_dup_fd(int oldfd, int newfd, int flags) */
+#define SYS_DUP_FD __NR_DUP_FD
 
 /* int sys_pipe(int *pipefd, int flags) */
 #define SYS_PIPE __NR_PIPE
 
-/* int sys_truncate(const char *path, __brk_off_t length) */
-#define SYS_TRUNCATE __NR_TRUNCATE
+/* int sys_trunc(const char *path, __brk_off_t length) */
+#define SYS_TRUNC __NR_TRUNC
 
-/* int sys_truncate_fd(int fd, __brk_off_t length) */
-#define SYS_TRUNCATE_FD __NR_TRUNCATE_FD
+/* int sys_trunc_fd(int fd, __brk_off_t length) */
+#define SYS_TRUNC_FD __NR_TRUNC_FD
 
-/* int sys_preallocate(int fd, int mode, __brk_off_t offset, __brk_off_t len) */
-#define SYS_PREALLOCATE __NR_PREALLOCATE
+/* int sys_prealloc(int fd, int mode, __brk_off_t offset, __brk_off_t len) */
+#define SYS_PREALLOC __NR_PREALLOC
 
 /*
  * int sys_stat(int dirfd, const char *path, int flags,
@@ -128,10 +149,10 @@
 #define SYS_READ_DIR __NR_READ_DIR
 
 /*
- * int sys_set_file_times(int dirfd, const char *path,
+ * int sys_set_ftime(int dirfd, const char *path,
  *                        const struct __brk_timespec *times, int flags)
  */
-#define SYS_SET_FILE_TIMES __NR_SET_FILE_TIMES
+#define SYS_SET_FTIME __NR_SET_FTIME
 
 /* int sys_stat_fs(const char *path, struct __brk_statfs *buf) */
 #define SYS_STAT_FS __NR_STAT_FS
@@ -196,8 +217,8 @@
 /* int sys_get_proc(struct __brk_proc *buf) */
 #define SYS_GET_PROC __NR_GET_PROC
 
-/* __brk_pid_t sys_create_thread(const struct __brk_thread_create_args *args) */
-#define SYS_CREATE_THREAD __NR_CREATE_THREAD
+/* __brk_pid_t sys_create_thr(const struct __brk_thread_create_args *args) */
+#define SYS_CREATE_THR __NR_CREATE_THR
 
 /*
  * int sys_futex(__brk_u32 *uaddr, int op, __brk_u32 val,
@@ -221,17 +242,17 @@
 /* int sys_set_gid_real(__brk_gid_t gid) */
 #define SYS_SET_GID_REAL __NR_SET_GID_REAL
 
-/* int sys_set_uid_effective(__brk_uid_t uid) */
-#define SYS_SET_UID_EFFECTIVE __NR_SET_UID_EFFECTIVE
+/* int sys_set_uid_eff(__brk_uid_t uid) */
+#define SYS_SET_UID_EFF __NR_SET_UID_EFF
 
-/* int sys_set_gid_effective(__brk_gid_t gid) */
-#define SYS_SET_GID_EFFECTIVE __NR_SET_GID_EFFECTIVE
+/* int sys_set_gid_eff(__brk_gid_t gid) */
+#define SYS_SET_GID_EFF __NR_SET_GID_EFF
 
-/* int sys_set_uid_saved(__brk_uid_t uid) */
-#define SYS_SET_UID_SAVED __NR_SET_UID_SAVED
+/* int sys_set_uid_sav(__brk_uid_t uid) */
+#define SYS_SET_UID_SAV __NR_SET_UID_SAV
 
-/* int sys_set_gid_saved(__brk_gid_t gid) */
-#define SYS_SET_GID_SAVED __NR_SET_GID_SAVED
+/* int sys_set_gid_sav(__brk_gid_t gid) */
+#define SYS_SET_GID_SAV __NR_SET_GID_SAV
 
 /* int sys_set_pgid(__brk_pid_t pid, __brk_pid_t pgid) */
 #define SYS_SET_PGID __NR_SET_PGID
@@ -245,14 +266,14 @@
 /* __brk_pid_t sys_get_sid(__brk_pid_t pid) */
 #define SYS_GET_SID __NR_GET_SID
 
-/* int sys_send_signal(__brk_pid_t pid, int sig) */
-#define SYS_SEND_SIGNAL __NR_SEND_SIGNAL
+/* int sys_send_sig(__brk_pid_t pid, int sig) */
+#define SYS_SEND_SIG __NR_SEND_SIG
 
 /*
- * int sys_set_signal(int sig, const struct __brk_sigaction *act,
+ * int sys_set_sigact(int sig, const struct __brk_sigaction *act,
  *                    struct __brk_sigaction *oact)
  */
-#define SYS_SET_SIGNAL __NR_SET_SIGNAL
+#define SYS_SET_SIGACT __NR_SET_SIGACT
 
 /*
  * int sys_set_sigmask(int how, const __brk_sigset_t *set,
@@ -260,15 +281,15 @@
  */
 #define SYS_SET_SIGMASK __NR_SET_SIGMASK
 
-/* int sys_get_pending(__brk_sigset_t *set) */
-#define SYS_GET_PENDING __NR_GET_PENDING
+/* int sys_get_sigpend(__brk_sigset_t *set) */
+#define SYS_GET_SIGPEND __NR_GET_SIGPEND
 
 /*
- * int sys_wait_signal(const __brk_sigset_t *set,
+ * int sys_wait_sig(const __brk_sigset_t *set,
  *                     const struct __brk_timespec *timeout,
  *                     __brk_siginfo_t *info, int flags)
  */
-#define SYS_WAIT_SIGNAL __NR_WAIT_SIGNAL
+#define SYS_WAIT_SIG __NR_WAIT_SIG
 
 /* WAIT_SIGNAL flags
  * install @set as the mask and sleep
@@ -277,21 +298,21 @@
  * after the handler returns */
 #define SIG_WAIT_SETMASK 1
 
-/* int sys_get_clock(int clockid, struct __brk_timespec *tp) */
-#define SYS_GET_CLOCK __NR_GET_CLOCK
+/* int sys_get_clk(int clockid, struct __brk_timespec *tp) */
+#define SYS_GET_CLK __NR_GET_CLK
 
-/* int sys_set_clock(int clockid, const struct __brk_timespec *tp) */
-#define SYS_SET_CLOCK __NR_SET_CLOCK
+/* int sys_set_clk(int clockid, const struct __brk_timespec *tp) */
+#define SYS_SET_CLK __NR_SET_CLK
 
 /*
- * int sys_sleep_clock(int clockid, int flags,
+ * int sys_sleep_clk(int clockid, int flags,
  *                     const struct __brk_timespec *req,
  *                     struct __brk_timespec *rem)
  */
-#define SYS_SLEEP_CLOCK __NR_SLEEP_CLOCK
+#define SYS_SLEEP_CLK __NR_SLEEP_CLK
 
-/* int sys_create_socket(int family, int type, int protocol) */
-#define SYS_CREATE_SOCKET __NR_CREATE_SOCKET
+/* int sys_create_sock(int family, int type, int protocol) */
+#define SYS_CREATE_SOCK __NR_CREATE_SOCK
 
 /* int sys_connect(int fd, const void *addr, __brk_socklen_t addrlen) */
 #define SYS_CONNECT __NR_CONNECT
@@ -306,39 +327,39 @@
 #define SYS_ACCEPT __NR_ACCEPT
 
 /*
- * __brk_ssize_t sys_send_to(int fd, const void *buf, __brk_size_t len,
+ * __brk_ssize_t sys_send_sock(int fd, const void *buf, __brk_size_t len,
  *                           int flags, const void *addr,
  *                           __brk_socklen_t addrlen)
  */
-#define SYS_SEND_TO __NR_SEND_TO
+#define SYS_SEND_SOCK __NR_SEND_SOCK
 
 /*
- * __brk_ssize_t sys_recv_from(int fd, void *buf, __brk_size_t len, 
+ * __brk_ssize_t sys_recv_sock(int fd, void *buf, __brk_size_t len,
                                int flags,
  *                             void *addr, __brk_socklen_t *addrlen)
  */
-#define SYS_RECV_FROM __NR_RECV_FROM
+#define SYS_RECV_SOCK __NR_RECV_SOCK
 
 /* int sys_shutdown(int fd, int how) */
 #define SYS_SHUTDOWN __NR_SHUTDOWN
 
-/* int sys_get_sock_addr(int fd, void *addr, __brk_socklen_t *addrlen) */
-#define SYS_GET_SOCK_ADDR __NR_GET_SOCK_ADDR
+/* int sys_get_sockaddr(int fd, void *addr, __brk_socklen_t *addrlen) */
+#define SYS_GET_SOCKADDR __NR_GET_SOCKADDR
 
-/* int sys_get_peer_addr(int fd, void *addr, __brk_socklen_t *addrlen) */
-#define SYS_GET_PEER_ADDR __NR_GET_PEER_ADDR
+/* int sys_get_peeraddr(int fd, void *addr, __brk_socklen_t *addrlen) */
+#define SYS_GET_PEERADDR __NR_GET_PEERADDR
 
 /*
- * int sys_set_sock_opt(int fd, int level, int optname, const void *optval,
+ * int sys_set_sockopt(int fd, int level, int optname, const void *optval,
  *                      __brk_socklen_t optlen)
  */
-#define SYS_SET_SOCK_OPT __NR_SET_SOCK_OPT
+#define SYS_SET_SOCKOPT __NR_SET_SOCKOPT
 
 /*
- * int sys_get_sock_opt(int fd, int level, int optname, void *optval,
+ * int sys_get_sockopt(int fd, int level, int optname, void *optval,
  *                      __brk_socklen_t *optlen)
  */
-#define SYS_GET_SOCK_OPT __NR_GET_SOCK_OPT
+#define SYS_GET_SOCKOPT __NR_GET_SOCKOPT
 
 /*
  * int sys_poll(struct __brk_pollfd *fds, __brk_nfds_t nfds,
@@ -350,39 +371,39 @@
 /* int sys_ioctl(int fd, unsigned int cmd, unsigned long arg) */
 #define SYS_IOCTL __NR_IOCTL
 
-/* void sys_restore_context(void) */
-#define SYS_RESTORE_CONTEXT __NR_RESTORE_CONTEXT
+/* void sys_restore_ctx(void) */
+#define SYS_RESTORE_CTX __NR_RESTORE_CTX
 
 /*
- * int sys_mq_open(const char *name, int oflag, __brk_mode_t mode,
+ * int sys_open_mq(const char *name, int oflag, __brk_mode_t mode,
  *                 const struct __brk_mq_attr *attr)
  */
-#define SYS_MQ_OPEN __NR_MQ_OPEN
+#define SYS_OPEN_MQ __NR_OPEN_MQ
 
-/* int sys_mq_unlink(const char *name) */
-#define SYS_MQ_UNLINK __NR_MQ_UNLINK
+/* int sys_unlink_mq(const char *name) */
+#define SYS_UNLINK_MQ __NR_UNLINK_MQ
 
 /*
- * int sys_mq_send(int fd, const char *msg, __brk_size_t len,
+ * int sys_send_mq(int fd, const char *msg, __brk_size_t len,
  *                 unsigned int prio, const struct __brk_timespec *timeout)
  */
-#define SYS_MQ_SEND __NR_MQ_SEND
+#define SYS_SEND_MQ __NR_SEND_MQ
 
 /*
- * __brk_ssize_t sys_mq_receive(int fd, char *msg, __brk_size_t len,
+ * __brk_ssize_t sys_recv_mq(int fd, char *msg, __brk_size_t len,
  *                              unsigned int *prio,
  *                              const struct __brk_timespec *timeout)
  */
-#define SYS_MQ_RECEIVE __NR_MQ_RECEIVE
+#define SYS_RECV_MQ __NR_RECV_MQ
 
-/* int sys_mq_getattr(int fd, struct __brk_mq_attr *attr) */
-#define SYS_MQ_GETATTR __NR_MQ_GETATTR
+/* int sys_get_mqattr(int fd, struct __brk_mq_attr *attr) */
+#define SYS_GET_MQATTR __NR_GET_MQATTR
 
 /*
- * int sys_mq_setattr(int fd, const struct __brk_mq_attr *newattr,
+ * int sys_set_mqattr(int fd, const struct __brk_mq_attr *newattr,
  *                    struct __brk_mq_attr *oldattr)
  */
-#define SYS_MQ_SETATTR __NR_MQ_SETATTR
+#define SYS_SET_MQATTR __NR_SET_MQATTR
 
 /* Highest valid syscall number and the size of the dispatch table. */
 #define SYS_MAX __NR_SYSCALL_MAX

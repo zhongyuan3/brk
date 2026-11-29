@@ -39,42 +39,41 @@ static const struct syscall_desc systable[] = {
 				       SYSCALL_RESTARTABLE, sys_write_iov),
 	[SYS_EXIT] = SYSCALL_DESC("exit", 1, 0, 0, sys_exit),
 	[SYS_EXIT_ALL] = SYSCALL_DESC("exit_all", 1, 0, 0, sys_exit_all),
-	[SYS_CREATE_THREAD] = SYSCALL_DESC(
-		"create_thread", 1, SYSCALL_ARG_PTR(0), 0, sys_create_thread),
+	[SYS_CREATE_THR] = SYSCALL_DESC("create_thr", 1, SYSCALL_ARG_PTR(0), 0,
+					sys_create_thr),
 	[SYS_FUTEX] = SYSCALL_DESC("futex", 6,
 				   SYSCALL_ARG_PTR(0) | SYSCALL_ARG_PTR(3) |
 					   SYSCALL_ARG_PTR(4),
 				   SYSCALL_RESTARTABLE, sys_futex),
 	[SYS_CLOSE] = SYSCALL_DESC("close", 1, 0, 0, sys_close),
-	[SYS_SET_SIGNAL] = SYSCALL_DESC("set_signal", 3,
+	[SYS_SET_SIGACT] = SYSCALL_DESC("set_sigact", 3,
 					SYSCALL_ARG_PTR(1) | SYSCALL_ARG_PTR(2),
-					0, sys_set_signal),
+					0, sys_set_sigact),
 	[SYS_SET_SIGMASK] = SYSCALL_DESC(
 		"set_sigmask", 3, SYSCALL_ARG_PTR(1) | SYSCALL_ARG_PTR(2), 0,
 		sys_set_sigmask),
-	[SYS_GET_PENDING] = SYSCALL_DESC("get_pending", 1, SYSCALL_ARG_PTR(0),
-					 0, sys_get_pending),
-	[SYS_WAIT_SIGNAL] = SYSCALL_DESC(
-		"wait_signal", 4,
-		SYSCALL_ARG_PTR(0) | SYSCALL_ARG_PTR(1) | SYSCALL_ARG_PTR(2),
-		SYSCALL_RESTARTABLE, sys_wait_signal),
-	[SYS_RESTORE_CONTEXT] =
-		SYSCALL_DESC("restore_context", 0, 0, 0, sys_restore_context),
+	[SYS_GET_SIGPEND] = SYSCALL_DESC("get_sigpend", 1, SYSCALL_ARG_PTR(0),
+					 0, sys_get_sigpend),
+	[SYS_WAIT_SIG] = SYSCALL_DESC("wait_sig", 4,
+				      SYSCALL_ARG_PTR(0) | SYSCALL_ARG_PTR(1) |
+					      SYSCALL_ARG_PTR(2),
+				      SYSCALL_RESTARTABLE, sys_wait_sig),
+	[SYS_RESTORE_CTX] =
+		SYSCALL_DESC("restore_ctx", 0, 0, 0, sys_restore_ctx),
 	[SYS_IOCTL] = SYSCALL_DESC("ioctl", 3, 0, 0, sys_ioctl),
-	[SYS_TRUNCATE] = SYSCALL_DESC("truncate", 2, SYSCALL_ARG_PTR(0), 0,
-				      sys_truncate),
-	[SYS_TRUNCATE_FD] =
-		SYSCALL_DESC("truncate_fd", 2, 0, 0, sys_truncate_fd),
+	[SYS_TRUNC] =
+		SYSCALL_DESC("trunc", 2, SYSCALL_ARG_PTR(0), 0, sys_trunc),
+	[SYS_TRUNC_FD] = SYSCALL_DESC("trunc_fd", 2, 0, 0, sys_trunc_fd),
 	[SYS_CHMOD] =
 		SYSCALL_DESC("chmod", 4, SYSCALL_ARG_PTR(1), 0, sys_chmod),
 	[SYS_CHOWN] =
 		SYSCALL_DESC("chown", 5, SYSCALL_ARG_PTR(1), 0, sys_chown),
-	[SYS_SET_FILE_TIMES] = SYSCALL_DESC(
-		"set_file_times", 4, SYSCALL_ARG_PTR(1) | SYSCALL_ARG_PTR(2), 0,
-		sys_set_file_times),
+	[SYS_SET_FTIME] = SYSCALL_DESC("set_ftime", 4,
+				       SYSCALL_ARG_PTR(1) | SYSCALL_ARG_PTR(2),
+				       0, sys_set_ftime),
 	[SYS_OPEN] = SYSCALL_DESC("open", 4, SYSCALL_ARG_PTR(1), 0, sys_open),
 	[SYS_DUP] = SYSCALL_DESC("dup", 1, 0, 0, sys_dup),
-	[SYS_DUP_TO] = SYSCALL_DESC("dup_to", 3, 0, 0, sys_dup_to),
+	[SYS_DUP_FD] = SYSCALL_DESC("dup_fd", 3, 0, 0, sys_dup_fd),
 	[SYS_EXEC] = SYSCALL_DESC("exec", 3,
 				  SYSCALL_ARG_PTR(0) | SYSCALL_ARG_PTR(1) |
 					  SYSCALL_ARG_PTR(2),
@@ -118,21 +117,19 @@ static const struct syscall_desc systable[] = {
 				     sys_stat_fs),
 	[SYS_STAT_FS_FD] = SYSCALL_DESC("stat_fs_fd", 2, SYSCALL_ARG_PTR(1), 0,
 					sys_stat_fs_fd),
-	[SYS_PREALLOCATE] =
-		SYSCALL_DESC("preallocate", 4, 0, 0, sys_preallocate),
-	[SYS_GET_CLOCK] = SYSCALL_DESC("get_clock", 2, SYSCALL_ARG_PTR(1), 0,
-				       sys_get_clock),
-	[SYS_SET_CLOCK] = SYSCALL_DESC("set_clock", 2, SYSCALL_ARG_PTR(1), 0,
-				       sys_set_clock),
-	[SYS_SLEEP_CLOCK] = SYSCALL_DESC(
-		"sleep_clock", 4, SYSCALL_ARG_PTR(2) | SYSCALL_ARG_PTR(3),
-		SYSCALL_RESTARTABLE, sys_sleep_clock),
+	[SYS_PREALLOC] = SYSCALL_DESC("prealloc", 4, 0, 0, sys_prealloc),
+	[SYS_GET_CLK] =
+		SYSCALL_DESC("get_clk", 2, SYSCALL_ARG_PTR(1), 0, sys_get_clk),
+	[SYS_SET_CLK] =
+		SYSCALL_DESC("set_clk", 2, SYSCALL_ARG_PTR(1), 0, sys_set_clk),
+	[SYS_SLEEP_CLK] = SYSCALL_DESC("sleep_clk", 4,
+				       SYSCALL_ARG_PTR(2) | SYSCALL_ARG_PTR(3),
+				       SYSCALL_RESTARTABLE, sys_sleep_clk),
 	[SYS_MMAP] = SYSCALL_DESC("mmap", 6, 0, 0, sys_mmap),
 	[SYS_MUNMAP] = SYSCALL_DESC("munmap", 2, 0, 0, sys_munmap),
 	[SYS_MSYNC] = SYSCALL_DESC("msync", 3, 0, 0, sys_msync),
 	[SYS_YIELD] = SYSCALL_DESC("yield", 0, 0, 0, sys_yield),
-	[SYS_SEND_SIGNAL] =
-		SYSCALL_DESC("send_signal", 2, 0, 0, sys_send_signal),
+	[SYS_SEND_SIG] = SYSCALL_DESC("send_sig", 2, 0, 0, sys_send_sig),
 	[SYS_CHDIR_FD] = SYSCALL_DESC("chdir_fd", 1, 0, 0, sys_chdir_fd),
 	[SYS_MPROTECT] = SYSCALL_DESC("mprotect", 3, 0, 0, sys_mprotect),
 	[SYS_RENAME] = SYSCALL_DESC("rename", 4,
@@ -153,64 +150,64 @@ static const struct syscall_desc systable[] = {
 		SYSCALL_DESC("set_uid_real", 1, 0, 0, sys_set_uid_real),
 	[SYS_SET_GID_REAL] =
 		SYSCALL_DESC("set_gid_real", 1, 0, 0, sys_set_gid_real),
-	[SYS_SET_UID_EFFECTIVE] = SYSCALL_DESC("set_uid_effective", 1, 0, 0,
-					       sys_set_uid_effective),
-	[SYS_SET_GID_EFFECTIVE] = SYSCALL_DESC("set_gid_effective", 1, 0, 0,
-					       sys_set_gid_effective),
-	[SYS_SET_UID_SAVED] =
-		SYSCALL_DESC("set_uid_saved", 1, 0, 0, sys_set_uid_saved),
-	[SYS_SET_GID_SAVED] =
-		SYSCALL_DESC("set_gid_saved", 1, 0, 0, sys_set_gid_saved),
+	[SYS_SET_UID_EFF] =
+		SYSCALL_DESC("set_uid_eff", 1, 0, 0, sys_set_uid_eff),
+	[SYS_SET_GID_EFF] =
+		SYSCALL_DESC("set_gid_eff", 1, 0, 0, sys_set_gid_eff),
+	[SYS_SET_UID_SAV] =
+		SYSCALL_DESC("set_uid_sav", 1, 0, 0, sys_set_uid_sav),
+	[SYS_SET_GID_SAV] =
+		SYSCALL_DESC("set_gid_sav", 1, 0, 0, sys_set_gid_sav),
 	[SYS_SET_UMASK] = SYSCALL_DESC("set_umask", 1, 0, 0, sys_set_umask),
-	[SYS_CREATE_SOCKET] =
-		SYSCALL_DESC("create_socket", 3, 0, 0, sys_create_socket),
+	[SYS_CREATE_SOCK] =
+		SYSCALL_DESC("create_sock", 3, 0, 0, sys_create_sock),
 	[SYS_CONNECT] = SYSCALL_DESC("connect", 3, SYSCALL_ARG_PTR(1),
 				     SYSCALL_RESTARTABLE, sys_connect),
 	[SYS_ACCEPT] = SYSCALL_DESC("accept", 4,
 				    SYSCALL_ARG_PTR(1) | SYSCALL_ARG_PTR(2),
 				    SYSCALL_RESTARTABLE, sys_accept),
-	[SYS_SEND_TO] = SYSCALL_DESC("send_to", 6,
-				     SYSCALL_ARG_PTR(1) | SYSCALL_ARG_PTR(4),
-				     SYSCALL_RESTARTABLE, sys_send_to),
-	[SYS_RECV_FROM] = SYSCALL_DESC("recv_from", 6,
+	[SYS_SEND_SOCK] = SYSCALL_DESC("send_sock", 6,
+				       SYSCALL_ARG_PTR(1) | SYSCALL_ARG_PTR(4),
+				       SYSCALL_RESTARTABLE, sys_send_sock),
+	[SYS_RECV_SOCK] = SYSCALL_DESC("recv_sock", 6,
 				       SYSCALL_ARG_PTR(1) | SYSCALL_ARG_PTR(4) |
 					       SYSCALL_ARG_PTR(5),
-				       SYSCALL_RESTARTABLE, sys_recv_from),
+				       SYSCALL_RESTARTABLE, sys_recv_sock),
 	[SYS_SHUTDOWN] = SYSCALL_DESC("shutdown", 2, 0, 0, sys_shutdown),
 	[SYS_BIND] = SYSCALL_DESC("bind", 3, SYSCALL_ARG_PTR(1), 0, sys_bind),
 	[SYS_LISTEN] = SYSCALL_DESC("listen", 2, 0, 0, sys_listen),
-	[SYS_GET_SOCK_ADDR] = SYSCALL_DESC(
-		"get_sock_addr", 3, SYSCALL_ARG_PTR(1) | SYSCALL_ARG_PTR(2), 0,
-		sys_get_sock_addr),
-	[SYS_GET_PEER_ADDR] = SYSCALL_DESC(
-		"get_peer_addr", 3, SYSCALL_ARG_PTR(1) | SYSCALL_ARG_PTR(2), 0,
-		sys_get_peer_addr),
-	[SYS_SET_SOCK_OPT] = SYSCALL_DESC("set_sock_opt", 5, SYSCALL_ARG_PTR(3),
-					  0, sys_set_sock_opt),
-	[SYS_GET_SOCK_OPT] = SYSCALL_DESC(
-		"get_sock_opt", 5, SYSCALL_ARG_PTR(3) | SYSCALL_ARG_PTR(4), 0,
-		sys_get_sock_opt),
+	[SYS_GET_SOCKADDR] = SYSCALL_DESC(
+		"get_sockaddr", 3, SYSCALL_ARG_PTR(1) | SYSCALL_ARG_PTR(2), 0,
+		sys_get_sockaddr),
+	[SYS_GET_PEERADDR] = SYSCALL_DESC(
+		"get_peeraddr", 3, SYSCALL_ARG_PTR(1) | SYSCALL_ARG_PTR(2), 0,
+		sys_get_peeraddr),
+	[SYS_SET_SOCKOPT] = SYSCALL_DESC("set_sockopt", 5, SYSCALL_ARG_PTR(3),
+					 0, sys_set_sockopt),
+	[SYS_GET_SOCKOPT] = SYSCALL_DESC(
+		"get_sockopt", 5, SYSCALL_ARG_PTR(3) | SYSCALL_ARG_PTR(4), 0,
+		sys_get_sockopt),
 	[SYS_POLL] = SYSCALL_DESC("poll", 4,
 				  SYSCALL_ARG_PTR(0) | SYSCALL_ARG_PTR(2) |
 					  SYSCALL_ARG_PTR(3),
 				  SYSCALL_RESTARTABLE, sys_poll),
-	[SYS_MQ_OPEN] = SYSCALL_DESC("mq_open", 4,
+	[SYS_OPEN_MQ] = SYSCALL_DESC("open_mq", 4,
 				     SYSCALL_ARG_PTR(0) | SYSCALL_ARG_PTR(3), 0,
-				     sys_mq_open),
-	[SYS_MQ_UNLINK] = SYSCALL_DESC("mq_unlink", 1, SYSCALL_ARG_PTR(0), 0,
-				       sys_mq_unlink),
-	[SYS_MQ_SEND] = SYSCALL_DESC("mq_send", 5,
+				     sys_open_mq),
+	[SYS_UNLINK_MQ] = SYSCALL_DESC("unlink_mq", 1, SYSCALL_ARG_PTR(0), 0,
+				       sys_unlink_mq),
+	[SYS_SEND_MQ] = SYSCALL_DESC("send_mq", 5,
 				     SYSCALL_ARG_PTR(1) | SYSCALL_ARG_PTR(4),
-				     SYSCALL_RESTARTABLE, sys_mq_send),
-	[SYS_MQ_RECEIVE] = SYSCALL_DESC(
-		"mq_receive", 5,
-		SYSCALL_ARG_PTR(1) | SYSCALL_ARG_PTR(3) | SYSCALL_ARG_PTR(4),
-		SYSCALL_RESTARTABLE, sys_mq_receive),
-	[SYS_MQ_GETATTR] = SYSCALL_DESC("mq_getattr", 2, SYSCALL_ARG_PTR(1), 0,
-					sys_mq_getattr),
-	[SYS_MQ_SETATTR] = SYSCALL_DESC("mq_setattr", 3,
+				     SYSCALL_RESTARTABLE, sys_send_mq),
+	[SYS_RECV_MQ] = SYSCALL_DESC("recv_mq", 5,
+				     SYSCALL_ARG_PTR(1) | SYSCALL_ARG_PTR(3) |
+					     SYSCALL_ARG_PTR(4),
+				     SYSCALL_RESTARTABLE, sys_recv_mq),
+	[SYS_GET_MQATTR] = SYSCALL_DESC("get_mqattr", 2, SYSCALL_ARG_PTR(1), 0,
+					sys_get_mqattr),
+	[SYS_SET_MQATTR] = SYSCALL_DESC("set_mqattr", 3,
 					SYSCALL_ARG_PTR(1) | SYSCALL_ARG_PTR(2),
-					0, sys_mq_setattr),
+					0, sys_set_mqattr),
 };
 
 static_assert(SYS_COUNT == lengthof(systable),
