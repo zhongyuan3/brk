@@ -109,6 +109,13 @@ int rootfs_init(void)
 	if (err)
 		return err;
 
+	err = do_mkdirat(AT_FDCWD, "/dev/shm", 01777);
+	if (err && err != -EEXIST)
+		return err;
+	err = do_mount(NULL, "/dev/shm", "tmpfs", 0, "mode=1777");
+	if (err)
+		return err;
+
 	/* The devtmpfs instance is fresh, so recreate all device nodes. */
 	err = devtmpfs_populate();
 	if (err)
