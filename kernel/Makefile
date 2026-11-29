@@ -1,5 +1,6 @@
 obj-y += main.o
 obj-y += abi_check.o
+obj-y += linux_abi_check.o
 obj-y += cpu.o
 obj-y += panic.o
 obj-y += signal.o

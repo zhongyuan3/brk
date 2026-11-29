@@ -65,29 +65,37 @@ rootfs, QEMU launch, and tests live in the sibling `../brk-user` repo.
 
 ## Syscalls and UAPI
 
-- Syscall names are `SYS_<VERB>_<OBJECT>` in upper case; handlers are
-  `sys_<verb>_<object>`.  The object may be elided when it is the primary
-  argument (for example `READ`, `CONNECT`, `POLL`).  Message-queue verbs come
-  first (`OPEN_MQ`, `SEND_MQ`), never `MQ_OPEN`.
-- The abbreviation table is frozen.  New syscalls must reuse these exact
-  tokens and must not introduce synonyms: `PROC`, `THR`, `SIG`, `SIGACT`,
-  `SIGMASK`, `SIGPEND`, `CLK`, `SOCK`, `SOCKADDR`, `PEERADDR`, `SOCKOPT`,
-  `CTX`, `MQ`, `ATTR`, `EFF`, `SAV`, `PREALLOC`, `TRUNC`, `FTIME`, `SYSINFO`,
-  `DIR`, `FD`, `IOV`.  Extending the table is an ABI naming change, not an
-  implementation detail.
-- Adding a syscall touches four places:
-  `arch/riscv/include/uapi/asm/syscall.h` (`__NR_*`, dense numbering, update
-  `__NR_SYSCALL_MAX`), `include/uapi/syscall.h` (`SYS_*`),
-  `include/brk/syscall.h` (`sys_*` prototype), and `kernel/syscall.c`
-  (`systable`; a `static_assert` checks its size).  The `systable` descriptor
-  string is the lowercase syscall name.
+- The syscall ABI is **Linux**, not BRK-owned.  Numbers come from
+  `include/uapi/asm-generic/unistd.h` and `arch/riscv/include/uapi/asm/unistd.h`
+  (`__NR_*`, `__NR_syscalls`).  Numbers are ABI: never repack them, never
+  reuse a slot, and never invent a BRK-private syscall number.
+- BRK implements a core POSIX subset.  Unimplemented Linux syscalls stay
+  absent from the handler table and return `-ENOSYS`; that is the Linux
+  convention for an unconfigured call.
+- Structs, constants and error codes visible across the boundary must match
+  Linux byte-for-byte.  New definitions live under `include/uapi/linux/` and
+  `include/uapi/asm-generic/`; `kernel/linux_abi_check.c` pins their sizes
+  and offsets and must be updated with every ABI change.
+- `include/uapi/syscall.h` only re-exports `<uapi/asm/unistd.h>`.  The kernel
+  does not define a second `SYS_*` namespace: libc generates `SYS_*` from the
+  `__NR_*` values (musl's `bits/syscall.h` does this).
 - Handlers are `long sys_foo(const struct syscall_ctx *ctx)` and read
-  arguments through the `syscall_arg_*()` helpers.
-- Syscall numbers are internal and get repacked; use the `SYS_*` names rather
-  than literals. Rebuild `../brk-user` after any UAPI change.
-- UAPI headers must stay self-contained: use `__brk_*` types and other
-  `<uapi/...>` headers, never `<stdint.h>` or kernel-internal headers.
-  `<brk/types.h>` maps the ABI types for kernel code.
+  arguments through the `syscall_arg_*()` helpers.  Internal C names may keep
+  a BRK spelling while a subsystem is being ported, but the table entry,
+  argument order, structure layout and return value must be Linux's.
+- Adding a syscall touches: the Linux number header only if that syscall is
+  newly assigned upstream, `include/brk/syscall.h` (handler prototype),
+  `kernel/syscall.c` (`systable[__NR_syscalls]`), and
+  `kernel/linux_abi_check.c` when a new structure is involved.
+- UAPI headers must stay self-contained and freestanding: use
+  `__u8`/`__kernel_*` from `<uapi/linux/types.h>` and other `<uapi/...>`
+  headers, never `<stdint.h>` or kernel-internal headers.
+- The old `<uapi/stat.h>`, `<uapi/signal.h>`, ... headers are transitional
+  scaffolding for code not yet ported.  Do not add new ABI there; port the
+  user to the Linux header and delete the old definition.
+- `../brk-user`'s in-tree libc is being replaced by musl.  Do not extend its
+  old `SYS_*`/`__brk_*` ABI; rebuild userland against the Linux headers.
+
 
 ## Commits
 

@@ -374,7 +374,7 @@ int path_to_absolute(const struct path *path, char *buf, size_t bufsz)
 			break;
 		if (pos < len + 1) {
 			path_put(&cur);
-			return -ENAMETOOLONG;
+			return -ERANGE;
 		}
 
 		pos -= len;
@@ -395,14 +395,16 @@ int path_to_absolute(const struct path *path, char *buf, size_t bufsz)
 
 	if (pos == bufsz - 1) {
 		if (bufsz < 2)
-			return -ENAMETOOLONG;
+			return -ERANGE;
 		buf[0] = '/';
 		buf[1] = '\0';
-		return 0;
+		return 2;
 	}
 
-	memmove(buf, buf + pos, bufsz - pos);
-	return 0;
+	size_t len = bufsz - pos;
+
+	memmove(buf, buf + pos, len);
+	return (int)len;
 }
 
 int path_parent_at(int dir_fd, const char *name, struct path *path,

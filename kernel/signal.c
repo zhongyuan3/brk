@@ -18,6 +18,9 @@
 #include <uapi/errno.h>
 #include <uapi/signal.h>
 
+/* Legacy wait_sig flag; this handler disappears with rt_sigtimedwait. */
+#define SIG_WAIT_SETMASK 1
+
 static bool sig_valid(int sig)
 {
 	return sig > 0 && sig < NSIG;
