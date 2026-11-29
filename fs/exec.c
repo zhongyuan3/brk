@@ -1020,6 +1020,8 @@ static int __do_execve(const char *path, struct exec_args *args)
 		process->mm = new_mm;
 		uvm_space_free(old_mm);
 		fdtable_close_on_exec(&process->fdtable);
+		/* execve discards the old thread's clear_child_tid slot. */
+		task->clear_tid = NULL;
 		signal_exec(process, task);
 		arch_setup_user_entry(task->frame, run_entry, sp, args->argc,
 				      argv_uaddr, envp_uaddr);
