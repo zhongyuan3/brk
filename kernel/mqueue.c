@@ -154,33 +154,32 @@ static int mqueue_permission(const struct mqueue *mq, int mask)
 
 static int mqueue_copy_name(const char *uname, char *name)
 {
-	size_t i;
+	size_t i = 0;
+	size_t out = 0;
 
 	if (!uname)
 		return -EFAULT;
 
-	for (i = 0; i <= MQUEUE_NAME_MAX; i++) {
+	for (;;) {
 		char c;
 
 		if (copy_from_user(&c, uname + i, 1))
 			return -EFAULT;
-		if (!c) {
-			if (i == 0)
-				return -EINVAL;
-			name[i] = '\0';
+		if (!c)
 			break;
+		if (i == 0 && c == '/') {
+			i++;
+			continue;
 		}
-		name[i] = c;
+		if (c == '/' || out >= MQUEUE_NAME_MAX)
+			return c == '/' ? -EINVAL : -ENAMETOOLONG;
+		name[++out] = c;
+		i++;
 	}
-	if (i > MQUEUE_NAME_MAX)
-		return -ENAMETOOLONG;
-
-	if (name[0] != '/' || name[1] == '\0')
+	if (!out)
 		return -EINVAL;
-	for (i = 1; name[i]; i++) {
-		if (name[i] == '/')
-			return -EINVAL;
-	}
+	name[0] = '/';
+	name[out + 1] = '\0';
 	return 0;
 }
 
@@ -449,9 +448,9 @@ static int mqueue_setattr(struct mqueue_file *mf,
 	struct mqueue *mq = mf->mq;
 	struct __brk_mq_attr newattr;
 
-	if (!unew)
-		return -EFAULT;
-	if (copy_from_user(&newattr, unew, sizeof(newattr)))
+	if (!unew && !uold)
+		return -EINVAL;
+	if (unew && copy_from_user(&newattr, unew, sizeof(newattr)))
 		return -EFAULT;
 
 	if (uold) {
@@ -467,7 +466,8 @@ static int mqueue_setattr(struct mqueue_file *mf,
 			return -EFAULT;
 	}
 
-	mf->nonblock = (newattr.mq_flags & O_NONBLOCK) != 0;
+	if (unew)
+		mf->nonblock = (newattr.mq_flags & O_NONBLOCK) != 0;
 	return 0;
 }
 
@@ -539,7 +539,7 @@ static const struct file_ops mqueue_fops = {
 static long mqueue_open(const char *uname, int oflag, umode_t mode,
 			const struct __brk_mq_attr *uattr)
 {
-	char name[MQUEUE_NAME_MAX + 1];
+	char name[MQUEUE_NAME_MAX + 2];
 	struct __brk_mq_attr attr;
 	struct mqueue *mq = NULL;
 	struct mqueue_file *mf;
@@ -656,7 +656,7 @@ out:
 
 static long mqueue_unlink(const char *uname)
 {
-	char name[MQUEUE_NAME_MAX + 1];
+	char name[MQUEUE_NAME_MAX + 2];
 	struct mqueue *mq;
 	int err;
 
