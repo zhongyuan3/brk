@@ -98,12 +98,16 @@ static void uvm_space_free_stack(struct uvm_space *mm)
 static void uvm_space_free_heap(struct uvm_space *mm)
 {
 	if (mm->heap->size > 0) {
-		unmap_user_pages(mm->pgd, mm->heap->addr, mm->heap->size);
-		for (size_t i = 0; i < mm->heap->nr_pages; ++i) {
-			kassert(mm->heap->pages[i]);
-			page_put(mm->heap->pages[i]);
-		}
+		/*
+		 * The heap is populated lazily: a page that was never
+		 * faulted in has no PTE, so a bulk unmap would trip the
+		 * page-table invariant.  Unmap only present pages and let
+		 * the regular region release handle the page array.
+		 */
+		uvm_region_unmap_range(mm, mm->heap, 0, mm->heap->nr_pages);
+		uvm_region_free_range(mm->heap, 0, mm->heap->nr_pages);
 		kfree(mm->heap->pages);
+		mm->heap->pages = NULL;
 	}
 	uvm_region_free(mm->heap);
 }
