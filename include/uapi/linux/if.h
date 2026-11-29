@@ -81,11 +81,15 @@ struct ifconf {
 #define ifc_req ifc_ifcu.ifcu_req
 
 struct rtentry {
+	unsigned long rt_pad1;
 	struct sockaddr rt_dst;
 	struct sockaddr rt_gateway;
 	struct sockaddr rt_genmask;
 	unsigned short rt_flags;
-	unsigned short rt_metric;
+	short rt_pad2;
+	unsigned long rt_pad3;
+	void *rt_pad4;
+	short rt_metric;
 	char *rt_dev;
 	unsigned long rt_mtu;
 	unsigned long rt_window;

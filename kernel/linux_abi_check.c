@@ -171,7 +171,9 @@ static_assert(sizeof(struct ifmap) == 24, "struct ifmap size");
 static_assert(sizeof(struct ifreq) == 40, "struct ifreq size");
 static_assert(offsetof(struct ifreq, ifr_ifru) == 16, "ifreq.ifr_ifru");
 static_assert(sizeof(struct ifconf) == 16, "struct ifconf size");
-static_assert(sizeof(struct rtentry) == 88, "struct rtentry size");
+static_assert(sizeof(struct rtentry) == 120, "struct rtentry size");
+static_assert(offsetof(struct rtentry, rt_dev) == 88, "rtentry.rt_dev");
+static_assert(offsetof(struct rtentry, rt_metric) == 80, "rtentry.rt_metric");
 
 /* capabilities */
 static_assert(sizeof(cap_user_header_t) == 8, "cap_user_header_t size");

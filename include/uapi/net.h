@@ -12,6 +12,7 @@
 
 #define ARPHRD_ETHER 1
 
+#ifndef SIOCGIFCONF
 #define SIOCADDRT 0x890B
 #define SIOCDELRT 0x890C
 #define SIOCGIFCONF 0x8912
@@ -27,6 +28,11 @@
 #define SIOCSIFMTU 0x8922
 #define SIOCGIFHWADDR 0x8927
 #define SIOCGIFSTATS 0x89f0
+#endif
+
+#ifndef SIOCGIFSTATS
+#define SIOCGIFSTATS 0x89f0
+#endif
 
 #define RTF_UP 0x0001
 #define RTF_GATEWAY 0x0002
