@@ -513,7 +513,8 @@ unsigned long page_cache_shrink(unsigned long nr_to_reclaim)
 		 * Anything above that means a user still owns the page; dirty
 		 * or in-flight pages are not reclaimable either.
 		 */
-		if (refcnt_read(&cp->refcnt) != 2 ||
+		if ((mapping->ops && mapping->ops->no_reclaim) ||
+		    refcnt_read(&cp->refcnt) != 2 ||
 		    (flags & (PCP_DIRTY | PCP_WRITEBACK)) ||
 		    hlist_unhashed(&cp->ht_node)) {
 			/*

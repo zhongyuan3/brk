@@ -9,6 +9,7 @@
 #include <brk/list.h>
 #include <brk/mm_types.h>
 #include <brk/mutex.h>
+#include <brk/pagecache.h>
 #include <brk/path.h>
 #include <brk/pgalloc.h>
 #include <brk/printk.h>
@@ -38,6 +39,7 @@ struct tmpfs_dir_entry {
 
 struct tmpfs_inode {
 	struct page *i_page;
+	struct page_cache *i_mapping;
 	u32 i_size;
 	u32 i_no;
 	umode_t i_mode;
@@ -168,6 +170,7 @@ again:
 		for (size_t i = 0; i < TMPFS_INODE_PER_PAGE; ++i) {
 			if (imap[i].i_no == 0) {
 				imap[i].i_page = NULL;
+				imap[i].i_mapping = NULL;
 				imap[i].i_size = 0;
 				imap[i].i_no = ino;
 				imap[i].i_mode = mode;
@@ -209,8 +212,14 @@ static void tmpfs_inode_free(struct tmpfs_super_block *sb, u32 ino)
 	struct tmpfs_inode *ip;
 
 	ip = tmpfs_inode_get(sb, ino);
-	if (ip)
-		tmpfs_inode_free_data_pages(ip);
+	if (!ip)
+		return;
+
+	if (ip->i_mapping) {
+		page_cache_destroy(ip->i_mapping);
+		ip->i_mapping = NULL;
+	}
+	tmpfs_inode_free_data_pages(ip);
 }
 
 static struct tmpfs_inode *tmpfs_inode_alloc_dir(struct tmpfs_super_block *sb,
@@ -451,7 +460,32 @@ static struct tmpfs_inode *tmpfs_dir_lookup(struct tmpfs_super_block *sb,
 
 static void tmpfs_free_super(struct tmpfs_super_block *sb);
 
-static struct tmpfs_super_block *tmpfs_alloc_super(void)
+static umode_t tmpfs_root_mode(const void *data)
+{
+	const char *opts = data;
+	unsigned int mode = 0755;
+
+	if (!opts)
+		return mode;
+	if (strncmp(opts, "mode=", 5))
+		return mode;
+
+	opts += 5;
+	if (*opts < '0' || *opts > '7')
+		return mode;
+
+	mode = 0;
+	while (*opts >= '0' && *opts <= '7') {
+		mode = (mode << 3) + (unsigned int)(*opts - '0');
+		opts++;
+	}
+	if (*opts || mode > 07777)
+		return 0755;
+
+	return mode;
+}
+
+static struct tmpfs_super_block *tmpfs_alloc_super(umode_t root_mode)
 {
 	struct tmpfs_super_block *sb;
 	struct tmpfs_inode *root_ip;
@@ -468,7 +502,7 @@ static struct tmpfs_super_block *tmpfs_alloc_super(void)
 	sb->s_icnt = TMPFS_INODE_PER_PAGE;
 	mutex_init(&sb->s_lock, "tmpfs_super_block.s_lock");
 
-	root_ip = tmpfs_inode_alloc_dir(sb, 0755, 0, 0);
+	root_ip = tmpfs_inode_alloc_dir(sb, root_mode, 0, 0);
 	if (!root_ip) {
 		tmpfs_free_super(sb);
 		return NULL;
@@ -492,8 +526,13 @@ static void tmpfs_free_super(struct tmpfs_super_block *sb)
 		next = curr->tmpfs_next;
 		imap = (struct tmpfs_inode *)page_to_virt(curr);
 		for (size_t i = 0; i < TMPFS_INODE_PER_PAGE; ++i) {
-			if (imap[i].i_nlink > 0)
-				tmpfs_inode_free_data_pages(&imap[i]);
+			if (imap[i].i_no == 0)
+				continue;
+			if (imap[i].i_mapping) {
+				page_cache_destroy(imap[i].i_mapping);
+				imap[i].i_mapping = NULL;
+			}
+			tmpfs_inode_free_data_pages(&imap[i]);
 		}
 		page_free(curr, 0);
 		curr = next;
@@ -606,9 +645,35 @@ static void tmpfs_inode_attach_fops(struct inode *inode)
 		inode->fops = &tmpfs_file_fops;
 }
 
+/*
+ * Regular tmpfs files keep their data in the page cache and never write it
+ * anywhere else.  A freshly allocated cache page is already zero-filled, so
+ * read_page() has nothing to fetch.
+ */
+static int tmpfs_read_page(struct page_cache *mapping, struct cached_page *cp)
+{
+	(void)mapping;
+	(void)cp;
+	return 0;
+}
+
+static int tmpfs_write_page(struct page_cache *mapping, struct cached_page *cp)
+{
+	(void)mapping;
+	(void)cp;
+	return 0;
+}
+
+static const struct page_cache_ops tmpfs_page_cache_ops = {
+	.read_page = tmpfs_read_page,
+	.write_page = tmpfs_write_page,
+	.no_reclaim = true,
+};
+
 static int tmpfs_init_new_inode(struct tmpfs_super_block *sb,
 				struct inode *inode)
 {
+	struct tmpfs_inode *t_inode;
 	int err;
 
 	inode->ops = &tmpfs_iops;
@@ -616,6 +681,23 @@ static int tmpfs_init_new_inode(struct tmpfs_super_block *sb,
 	if (err) {
 		inode_fail_new(inode);
 		return err;
+	}
+	t_inode = inode->private_data;
+	if (S_ISREG(inode->mode)) {
+		/*
+		 * The page cache is the only store for regular-file data.
+		 * Keep the mapping in the persistent tmpfs inode so it
+		 * survives eviction of the VFS inode.
+		 */
+		if (!t_inode->i_mapping) {
+			t_inode->i_mapping = page_cache_create(
+				t_inode, &tmpfs_page_cache_ops);
+			if (!t_inode->i_mapping) {
+				inode_fail_new(inode);
+				return -ENOMEM;
+			}
+		}
+		inode->mapping = t_inode->i_mapping;
 	}
 	tmpfs_inode_attach_fops(inode);
 	inode_unlock_new(inode);
@@ -639,7 +721,7 @@ int tmpfs_mount(struct mount_args *args, struct mount_result *result)
 	sb->ops = &tmpfs_sops;
 	sb->default_dops = &generic_dop;
 
-	t_sb = tmpfs_alloc_super();
+	t_sb = tmpfs_alloc_super(tmpfs_root_mode(args->data));
 	if (!t_sb) {
 		super_block_free(sb);
 		return -ENOMEM;
@@ -714,6 +796,11 @@ static void tmpfs_evict_inode(struct inode *inode)
 	} else {
 		tmpfs_inode_free(t_sb, t_inode->i_no);
 	}
+	/*
+	 * A live tmpfs inode keeps its page-cache mapping; the VFS must not
+	 * destroy it with the inode.  Unlinked inodes dropped it above.
+	 */
+	inode->mapping = NULL;
 	mutex_unlock(&t_sb->s_lock);
 }
 
@@ -1278,7 +1365,11 @@ static int tmpfs_setattr(struct dentry *dentry, struct iattr *attr)
 			goto out;
 		}
 
-		if ((u64)attr->size < t_inode->i_size) {
+		if (inode->mapping) {
+			err = truncate_inode_pages(inode->mapping, attr->size);
+			if (err)
+				goto out;
+		} else if ((u64)attr->size < t_inode->i_size) {
 			/*
 			 * Keep the page that contains the new EOF (it may need
 			 * its tail zeroed), free everything after it.
@@ -1370,6 +1461,9 @@ static ssize_t tmpfs_file_read(struct file *file, char *buf, size_t size,
 	int err = 0;
 	size_t rcnt = 0;
 
+	if (S_ISREG(inode->mode))
+		return generic_file_read(file, buf, size, pos);
+
 	down_read(&inode->rwsem);
 
 	mutex_lock(&t_sb->s_lock);
@@ -1394,6 +1488,18 @@ static ssize_t tmpfs_file_write(struct file *file, const char *buf, size_t size,
 	struct tmpfs_super_block *t_sb = inode->sb->private_data;
 	int err = 0;
 	size_t wcnt = 0;
+
+	if (S_ISREG(inode->mode)) {
+		ssize_t ret = generic_file_write(file, buf, size, pos);
+
+		if (ret > 0) {
+			mutex_lock(&t_sb->s_lock);
+			t_inode->i_size = (u32)inode->size;
+			tmpfs_vfs_times_to_inode(inode, t_inode);
+			mutex_unlock(&t_sb->s_lock);
+		}
+		return ret;
+	}
 
 	loff_t old_pos = *pos;
 

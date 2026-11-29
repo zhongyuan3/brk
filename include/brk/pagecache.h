@@ -58,6 +58,13 @@ struct page_cache_ops {
 	 * Return: 0 on success, negative errno on failure.
 	 */
 	int (*write_page)(struct page_cache *mapping, struct cached_page *cp);
+
+	/*
+	 * Pages in this mapping are the only copy of the data and must not be
+	 * dropped by the global page-cache shrinker.  Used by memory-backed
+	 * filesystems such as tmpfs.
+	 */
+	bool no_reclaim;
 };
 
 struct page_cache {
