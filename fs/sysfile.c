@@ -3,6 +3,7 @@
 #include <brk/clocksource.h>
 #include <brk/cpu.h>
 #include <brk/dcache.h>
+#include <brk/dev_t.h>
 #include <brk/error.h>
 #include <brk/fdtable.h>
 #include <brk/fs.h>
@@ -276,8 +277,8 @@ long sys_stat(const struct syscall_ctx *ctx)
 {
 	int dirfd = syscall_arg_int(ctx, 0);
 	const char *path = syscall_arg_ptr(ctx, 1);
-	int flags = syscall_arg_int(ctx, 2);
-	struct stat *ubuf = syscall_arg_ptr(ctx, 3);
+	struct stat *ubuf = syscall_arg_ptr(ctx, 2);
+	int flags = syscall_arg_int(ctx, 3);
 	struct stat st;
 	struct kstat ks;
 	int ret;
@@ -614,12 +615,21 @@ long sys_mkdir(const struct syscall_ctx *ctx)
 	return do_mkdirat(dirfd, pathname, mode);
 }
 
+static dev_t decode_user_dev(u32 dev)
+{
+	unsigned int major = (dev & 0xfff00) >> 8;
+	unsigned int minor = (dev & 0xff) | ((dev >> 12) & 0xfff00);
+
+	return MKDEV(major, minor);
+}
+
 long sys_mknod(const struct syscall_ctx *ctx)
 {
 	int dirfd = syscall_arg_int(ctx, 0);
 	char *path = syscall_arg_ptr(ctx, 1);
 	umode_t mode = syscall_arg_raw(ctx, 2);
-	dev_t dev = syscall_arg_raw(ctx, 3);
+	dev_t dev = decode_user_dev((u32)syscall_arg_raw(ctx, 3));
+
 	return do_mknodat(dirfd, path, mode, dev);
 }
 
