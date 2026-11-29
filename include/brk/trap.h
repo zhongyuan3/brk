@@ -43,6 +43,8 @@ void arch_setup_clone_thread(struct trap_frame *frame,
 			     const struct trap_frame *parent, user_addr_t stack,
 			     user_addr_t tls);
 
+bool arch_prepare_signal_trampoline(struct uvm_space *mm);
+
 bool arch_setup_signal_frame(struct thread *thread, int sig,
 			     user_addr_t handler);
 int arch_restore_signal_frame(struct thread *thread, u64 *ret);

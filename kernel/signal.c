@@ -418,6 +418,15 @@ static void signal_deliver_one(struct thread *thread, int sig)
 	struct process *process = thread->process;
 	void (*handler)(int);
 	u64 user_handler;
+
+	/*
+	 * Creating the executable trampoline takes uvm_space->lock.  Do it
+	 * before taking sigaction_table->lock: signal delivery is the only
+	 * path that needs both, and the reverse order would create a lockdep
+	 * cycle through the scheduler's sleep lock.
+	 */
+	(void)arch_prepare_signal_trampoline(process->mm);
+
 	irqstate_t flags = spin_lock_irqsave(&process->sigactions.lock);
 
 	handler = process->sigactions.actions[sig].sa_handler;
@@ -499,17 +508,14 @@ void signal_copy(struct process *dst_process, struct thread *dst_thread,
 	spin_unlock_irqrestore(&src_process->sigactions.lock, sflags);
 }
 
-u64 signal_do_sigreturn(struct thread *thread)
+int signal_do_sigreturn(struct thread *thread, u64 *ret)
 {
-	u64 ret = 0;
 	int err;
 	irqstate_t flags = spin_lock_irqsave(&thread->process->sigactions.lock);
 
-	err = arch_restore_signal_frame(thread, &ret);
-	if (err) {
-		ret = (u64)err;
+	err = arch_restore_signal_frame(thread, ret);
+	if (err)
 		goto unlock_and_return;
-	}
 
 	if (thread->restore_blocked) {
 		thread->blocked = thread->saved_blocked;
@@ -519,7 +525,7 @@ u64 signal_do_sigreturn(struct thread *thread)
 
 unlock_and_return:
 	spin_unlock_irqrestore(&thread->process->sigactions.lock, flags);
-	return ret;
+	return err;
 }
 
 int signal_do_sigaction(struct process *process, int sig,
@@ -749,16 +755,16 @@ long sys_wait_sig(const struct syscall_ctx *ctx)
 
 long sys_restore_ctx(const struct syscall_ctx *ctx)
 {
-	long ret;
+	u64 ret = 0;
+	int err;
 
 	(void)ctx;
-	ret = (long)signal_do_sigreturn(current_thread());
-
-	if (ret < 0) {
+	err = signal_do_sigreturn(current_thread(), &ret);
+	if (err) {
 		signal_send(current_thread(), SIGSEGV);
 		return 0;
 	}
-	return ret;
+	return (long)ret;
 }
 
 static void sigaction_from_user(const struct sigaction *u,

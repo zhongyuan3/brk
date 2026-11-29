@@ -212,6 +212,11 @@ static user_addr_t signal_trampoline(struct uvm_space *mm)
 	return mm->sigtramp;
 }
 
+bool arch_prepare_signal_trampoline(struct uvm_space *mm)
+{
+	return signal_trampoline(mm) != 0;
+}
+
 bool arch_setup_signal_frame(struct thread *thread, int sig,
 			     user_addr_t handler)
 {
