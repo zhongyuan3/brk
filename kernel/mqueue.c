@@ -648,6 +648,9 @@ out:
 		file_put(file);
 		return fd;
 	}
+	file->f_flags = (oflag & O_NONBLOCK) ? O_NONBLOCK : 0;
+	if (oflag & O_CLOEXEC)
+		fdtable_set_cloexec(&current_process()->fdtable, fd, true);
 	return fd;
 }
 

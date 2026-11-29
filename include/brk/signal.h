@@ -23,6 +23,7 @@ void signal_init(struct process *process, struct thread *thread, u64 blocked);
 void signal_thread_init(struct process *process, struct thread *thread,
 			u64 blocked);
 void signal_reset(struct process *process, struct thread *thread);
+void signal_exec(struct process *process, struct thread *thread);
 bool signal_pending(struct thread *thread);
 void signal_deliver_pending(struct thread *thread);
 void signal_copy(struct process *dst_process, struct thread *dst_thread,

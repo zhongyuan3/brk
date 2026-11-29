@@ -8,6 +8,7 @@
 #include <brk/types.h>
 #include <brk/udp.h>
 #include <uapi/errno.h>
+#include <uapi/fcntl.h>
 #include <uapi/poll.h>
 #include <uapi/socket.h>
 
@@ -116,6 +117,16 @@ static long socket_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	return err == -EOPNOTSUPP ? -ENOTTY : err;
 }
 
+static int socket_setfl(struct file *file, unsigned int flags)
+{
+	struct socket *sock = file->private_data;
+
+	if (!sock)
+		return -EINVAL;
+	sock->nonblock = (flags & O_NONBLOCK) != 0;
+	return 0;
+}
+
 static unsigned int socket_file_poll(struct file *file, unsigned int events)
 {
 	struct socket *sock = file->private_data;
@@ -133,4 +144,5 @@ const struct file_ops socket_file_ops = {
 	.llseek = socket_llseek,
 	.ioctl = socket_ioctl,
 	.poll = socket_file_poll,
+	.setfl = socket_setfl,
 };

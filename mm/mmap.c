@@ -18,8 +18,13 @@
 #include <brk/types.h>
 #include <brk/uaccess.h>
 #include <uapi/errno.h>
-#include <uapi/mman.h>
-#include <uapi/stat.h>
+#include <uapi/linux/mman.h>
+#include <uapi/linux/stat.h>
+
+/* Flags Linux accepts but BRK currently treats as no-ops. */
+#define MMAP_IGNORED_FLAGS                                       \
+	(MAP_STACK | MAP_NORESERVE | MAP_POPULATE | MAP_LOCKED | \
+	 MAP_DENYWRITE | MAP_EXECUTABLE | MAP_NONBLOCK)
 
 static bool ranges_overlap(user_addr_t a, size_t alen, user_addr_t b,
 			   size_t blen)
@@ -97,7 +102,19 @@ static int choose_addr(struct uvm_space *mm, user_addr_t hint, size_t size,
 			return -EINVAL;
 		if (hint < heap_start)
 			return -ENOMEM;
-		if (find_conflict(mm, hint, size))
+		if ((mm->heap->size &&
+		     ranges_overlap(hint, size, mm->heap->addr,
+				    mm->heap->size)) ||
+		    (mm->stack->size &&
+		     ranges_overlap(hint, size, mm->stack->addr,
+				    mm->stack->size)))
+			return -ENOMEM;
+
+		/*
+		 * Linux MAP_FIXED replaces whatever was mapped there.  The
+		 * range splitter in uvm_munmap() handles partial overlaps.
+		 */
+		if (uvm_munmap(mm, hint, size))
 			return -ENOMEM;
 
 		if (!mm->mmap_top || hint < mm->mmap_top)
@@ -289,7 +306,8 @@ int uvm_mmap_anon(struct uvm_space *mm, user_addr_t hint, size_t len, int prot,
 		return -EINVAL;
 	if (flags & MAP_SHARED)
 		return -EOPNOTSUPP;
-	if (flags & ~(MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED))
+	if (flags &
+	    ~(MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED | MMAP_IGNORED_FLAGS))
 		return -EINVAL;
 	if (!(flags & MAP_ANONYMOUS) || !(flags & MAP_PRIVATE))
 		return -EOPNOTSUPP;
@@ -333,7 +351,7 @@ int uvm_mmap_file_private(struct uvm_space *mm, user_addr_t hint, size_t len,
 		return -EOPNOTSUPP;
 	if (flags & MAP_ANONYMOUS)
 		return -EINVAL;
-	if (flags & ~(MAP_PRIVATE | MAP_FIXED))
+	if (flags & ~(MAP_PRIVATE | MAP_FIXED | MMAP_IGNORED_FLAGS))
 		return -EINVAL;
 	if (!(flags & MAP_PRIVATE))
 		return -EINVAL;
@@ -454,7 +472,7 @@ int uvm_mmap_file_shared(struct uvm_space *mm, user_addr_t hint, size_t len,
 		return -EINVAL;
 	if (!(flags & MAP_SHARED) || (flags & (MAP_PRIVATE | MAP_ANONYMOUS)))
 		return -EINVAL;
-	if (flags & ~(MAP_SHARED | MAP_FIXED))
+	if (flags & ~(MAP_SHARED | MAP_FIXED | MMAP_IGNORED_FLAGS))
 		return -EINVAL;
 	if (prot & ~(PROT_READ | PROT_WRITE | PROT_EXEC))
 		return -EINVAL;
@@ -1168,7 +1186,97 @@ int uvm_msync(struct uvm_space *mm, user_addr_t addr, size_t len, int flags)
 	return 0;
 }
 
+/*
+ * Resize the brk heap.  Linux keeps mm->brk byte-granular while the mapped
+ * heap is page-granular; on failure brk() returns the old break unchanged.
+ */
+user_addr_t uvm_brk(struct uvm_space *mm, user_addr_t newbrk)
+{
+	struct uvm_region *heap;
+	user_addr_t oldbrk, old_end, new_end;
+	size_t old_nr, new_nr;
+	struct page **pages;
+	bool conflict = false;
+	struct uvm_region *r;
+
+	if (!mm || !mm->heap)
+		return 0;
+
+	heap = mm->heap;
+	oldbrk = mm->brk;
+	if (newbrk == 0)
+		return oldbrk;
+	if (newbrk < heap->addr)
+		return oldbrk;
+	if (newbrk > USER_SPACE_SIZE_MAX - (PAGE_SIZE - 1))
+		return oldbrk;
+
+	new_end = (newbrk + PAGE_SIZE - 1) & ~(user_addr_t)(PAGE_SIZE - 1);
+	old_end = heap->addr + heap->size;
+	old_nr = heap->nr_pages;
+
+	if (new_end == old_end) {
+		mm->brk = newbrk;
+		return newbrk;
+	}
+
+	if (new_end < old_end) {
+		size_t first = (size_t)((new_end - heap->addr) >> PAGE_SHIFT);
+		size_t nr = old_nr - first;
+
+		uvm_region_unmap_range(mm, heap, first, nr);
+		uvm_region_free_range(heap, first, nr);
+		heap->nr_pages = first;
+		heap->size = (size_t)(new_end - heap->addr);
+		mm->brk = newbrk;
+		return newbrk;
+	}
+
+	/* Growing: the heap must not run into an existing mmap or the stack. */
+	list_for_each_entry(r, &mm->seg, list) {
+		if (ranges_overlap(old_end, (size_t)(new_end - old_end),
+				   r->addr, r->size)) {
+			conflict = true;
+			break;
+		}
+	}
+	if (!conflict && mm->stack->size &&
+	    ranges_overlap(old_end, (size_t)(new_end - old_end),
+			   mm->stack->addr, mm->stack->size))
+		conflict = true;
+	if (conflict)
+		return oldbrk;
+
+	new_nr = (size_t)((new_end - heap->addr) >> PAGE_SHIFT);
+	pages = kcalloc(new_nr, sizeof(*pages));
+	if (!pages)
+		return oldbrk;
+	if (heap->pages && old_nr)
+		memcpy(pages, heap->pages, old_nr * sizeof(*pages));
+	kfree(heap->pages);
+	heap->pages = pages;
+	heap->nr_pages = new_nr;
+	heap->size = (size_t)(new_end - heap->addr);
+	mm->brk = newbrk;
+	return newbrk;
+}
+
 /* ---- syscall entry points ---- */
+
+long sys_brk(const struct syscall_ctx *ctx)
+{
+	struct uvm_space *mm = current_process()->mm;
+	user_addr_t newbrk = syscall_arg_user(ctx, 0);
+	user_addr_t ret;
+
+	if (!mm)
+		return -EFAULT;
+
+	mutex_lock(&mm->lock);
+	ret = uvm_brk(mm, newbrk);
+	mutex_unlock(&mm->lock);
+	return (long)ret;
+}
 
 long sys_mmap(const struct syscall_ctx *ctx)
 {
@@ -1260,4 +1368,44 @@ long sys_msync(const struct syscall_ctx *ctx)
 	err = uvm_msync(mm, addr, len, flags);
 	mutex_unlock(&mm->lock);
 	return (u64)(long)err;
+}
+
+long sys_madvise(const struct syscall_ctx *ctx)
+{
+	user_addr_t addr = syscall_arg_raw(ctx, 0);
+	size_t len = (size_t)syscall_arg_raw(ctx, 1);
+	int advice = syscall_arg_int(ctx, 2);
+
+	if (!len || (addr & (PAGE_SIZE - 1)))
+		return -EINVAL;
+	if (addr > USER_SPACE_SIZE_MAX || len > USER_SPACE_SIZE_MAX - addr)
+		return -EINVAL;
+
+	switch (advice) {
+	case MADV_NORMAL:
+	case MADV_RANDOM:
+	case MADV_SEQUENTIAL:
+	case MADV_WILLNEED:
+	case MADV_DONTNEED:
+	case MADV_FREE:
+	case MADV_REMOVE:
+	case MADV_DONTFORK:
+	case MADV_DOFORK:
+	case MADV_MERGEABLE:
+	case MADV_UNMERGEABLE:
+	case MADV_HUGEPAGE:
+	case MADV_NOHUGEPAGE:
+	case MADV_DONTDUMP:
+	case MADV_DODUMP:
+	case MADV_WIPEONFORK:
+	case MADV_KEEPONFORK:
+	case MADV_COLD:
+	case MADV_PAGEOUT:
+	case MADV_POPULATE_READ:
+	case MADV_POPULATE_WRITE:
+		/* Hints only; reclaim is not implemented yet. */
+		return 0;
+	default:
+		return -EINVAL;
+	}
 }

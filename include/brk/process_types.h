@@ -9,10 +9,11 @@
 #include <brk/types.h>
 #include <brk/wait_types.h>
 #include <stdbool.h>
+#include <uapi/asm-generic/resource.h>
 #include <uapi/types.h>
 
 /* Kernel-internal CPU-time accounting, in nanoseconds. */
-struct tms {
+struct process_tms {
 	u64 tms_utime;
 	u64 tms_stime;
 	u64 tms_cutime;
@@ -43,7 +44,7 @@ struct cred {
 };
 
 struct process_resource_usage {
-	struct tms times;
+	struct process_tms times;
 	spinlock_t lock;
 };
 
@@ -113,6 +114,9 @@ struct process {
 	struct cred cred;
 	/* protects @cred */
 	spinlock_t cred_lock;
+
+	/* Process-wide resource limits, copied on fork. */
+	struct rlimit rlim[RLIM_NLIMITS];
 
 	/* protected by @sigactions.lock */
 	u64 shared_pending;

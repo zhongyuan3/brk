@@ -150,6 +150,29 @@ void signal_reset(struct process *process, struct thread *thread)
 	spin_unlock_irqrestore(&process->sigactions.lock, flags);
 }
 
+/*
+ * execve(2) semantics: pending signals are discarded, dispositions reset to
+ * SIG_DFL except ignored signals, and the calling thread's blocked mask is
+ * preserved.  The alternate stack and in-handler state are cleared.
+ */
+void signal_exec(struct process *process, struct thread *thread)
+{
+	irqstate_t flags = spin_lock_irqsave(&process->sigactions.lock);
+
+	thread->pending = 0;
+	thread->in_handler = false;
+	thread->sigframe_sp = 0;
+	process->shared_pending = 0;
+	for (int i = 0; i < NSIG; i++) {
+		if (process->sigactions.actions[i].sa_handler == SIG_IGN)
+			continue;
+		process->sigactions.actions[i].sa_handler = SIG_DFL;
+		process->sigactions.actions[i].sa_mask = 0;
+		process->sigactions.actions[i].sa_flags = 0;
+	}
+	spin_unlock_irqrestore(&process->sigactions.lock, flags);
+}
+
 static void clear_pending_locked(struct thread *thread, int sig)
 {
 	thread->pending &= ~(1ULL << sig);

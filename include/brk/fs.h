@@ -152,6 +152,8 @@ struct file {
 	const struct file_ops *ops;
 	spinlock_t lock;
 	fmode_t mode;
+	/* Linux open(2) status flags (O_APPEND, O_NONBLOCK, ...), not fd flags. */
+	unsigned int f_flags;
 	/* Anonymous object (socket, ...): no path/inode to release. */
 	bool anon;
 	mutex_t pos_lock;
@@ -172,6 +174,8 @@ struct file_ops {
 	int (*fsync)(struct file *, loff_t, loff_t, int);
 	int (*flush)(struct file *);
 	long (*ioctl)(struct file *, unsigned int, unsigned long);
+	/* Apply F_SETFL status flags (O_NONBLOCK, O_APPEND, ...). */
+	int (*setfl)(struct file *, unsigned int flags);
 	int (*fallocate)(struct file *, int mode, loff_t offset, loff_t len);
 	/* Readiness for poll/select; returns POLL* revents. */
 	unsigned int (*poll)(struct file *file, unsigned int events);

@@ -24,6 +24,7 @@
 #include <uapi/linux/socket.h>
 #include <uapi/linux/sysinfo.h>
 #include <uapi/linux/time_types.h>
+#include <uapi/linux/times.h>
 #include <uapi/linux/utsname.h>
 
 /*
@@ -130,6 +131,7 @@ static_assert(sizeof(struct rlimit64) == 16, "struct rlimit64 size");
 static_assert(sizeof(struct rusage) == 144, "struct rusage size");
 static_assert(sizeof(struct timeval) == 16, "struct timeval size");
 static_assert(sizeof(struct timespec) == 16, "struct timespec size");
+static_assert(sizeof(struct tms) == 32, "struct tms size");
 
 /* fcntl */
 static_assert(sizeof(struct flock) == 32, "struct flock size");

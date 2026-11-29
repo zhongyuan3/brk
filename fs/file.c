@@ -44,6 +44,7 @@ struct file *file_alloc(struct path *path, fmode_t mode)
 
 	spinlock_init(&file->lock, "file.f_lock");
 	file->mode = mode;
+	file->f_flags = 0;
 	file->anon = false;
 	mutex_init(&file->pos_lock, "file.f_pos_lock");
 	file->pos = 0;
@@ -84,6 +85,7 @@ struct file *file_alloc_anon(const struct file_ops *ops, void *private_data)
 	file->ops = ops;
 	spinlock_init(&file->lock, "file.f_lock");
 	file->mode = FMODE_READ | FMODE_WRITE;
+	file->f_flags = 0;
 	file->anon = true;
 	mutex_init(&file->pos_lock, "file.f_pos_lock");
 	file->pos = 0;
@@ -164,6 +166,9 @@ ssize_t file_write(struct file *file, const void *buf, size_t size)
 	file_remove_privs(file);
 
 	mutex_lock(&file->pos_lock);
+	if ((file->f_flags & O_APPEND) && file->inode &&
+	    S_ISREG(file->inode->mode))
+		file->pos = file->inode->size;
 	ssize_t ret = file->ops->write(file, buf, size, pos);
 	mutex_unlock(&file->pos_lock);
 	return ret;

@@ -27,11 +27,13 @@
 #include <brk/types.h>
 #include <brk/uaccess.h>
 #include <stdalign.h>
+#include <uapi/asm-generic/statfs.h>
 #include <uapi/dirent.h>
 #include <uapi/errno.h>
 #include <uapi/fcntl.h>
-#include <uapi/stat.h>
-#include <uapi/statvfs.h>
+#include <uapi/linux/dirent.h>
+#include <uapi/linux/fcntl.h>
+#include <uapi/linux/stat.h>
 #include <uapi/sysinfo.h>
 #include <uapi/time.h>
 #include <uapi/uio.h>
@@ -209,6 +211,8 @@ long sys_open(const struct syscall_ctx *ctx)
 		file_put(fp);
 		return -EMFILE;
 	}
+	if (flags & O_CLOEXEC)
+		fdtable_set_cloexec(&current_process()->fdtable, fd, true);
 	return fd;
 }
 
@@ -271,14 +275,14 @@ long sys_stat(const struct syscall_ctx *ctx)
 	int dirfd = syscall_arg_int(ctx, 0);
 	const char *path = syscall_arg_ptr(ctx, 1);
 	int flags = syscall_arg_int(ctx, 2);
-	struct __brk_stat *ubuf = syscall_arg_ptr(ctx, 3);
-	struct __brk_stat stx;
+	struct stat *ubuf = syscall_arg_ptr(ctx, 3);
+	struct stat st;
 	struct kstat ks;
 	int ret;
 
 	if (!ubuf)
 		return -EFAULT;
-	if (flags & ~(AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH))
+	if (flags & ~(AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH | AT_NO_AUTOMOUNT))
 		return -EINVAL;
 
 	if ((flags & AT_EMPTY_PATH) && (!path || path[0] == '\0')) {
@@ -292,8 +296,29 @@ long sys_stat(const struct syscall_ctx *ctx)
 	if (ret)
 		return ret;
 
-	kstat_to_statx(&ks, &stx);
-	if (copy_to_user(ubuf, &stx, sizeof(stx)))
+	kstat_to_stat(&ks, &st);
+	if (copy_to_user(ubuf, &st, sizeof(st)))
+		return -EFAULT;
+	return 0;
+}
+
+long sys_fstat(const struct syscall_ctx *ctx)
+{
+	int fd = syscall_arg_int(ctx, 0);
+	struct stat *ubuf = syscall_arg_ptr(ctx, 1);
+	struct stat st;
+	struct kstat ks;
+	int ret;
+
+	if (!ubuf)
+		return -EFAULT;
+
+	ret = stat_fd(current_thread(), fd, &ks);
+	if (ret)
+		return ret;
+
+	kstat_to_stat(&ks, &st);
+	if (copy_to_user(ubuf, &st, sizeof(st)))
 		return -EFAULT;
 	return 0;
 }
@@ -341,8 +366,8 @@ long sys_access(const struct syscall_ctx *ctx)
 long sys_stat_fs_fd(const struct syscall_ctx *ctx)
 {
 	int fd = syscall_arg_int(ctx, 0);
-	struct __brk_statfs *ubuf = syscall_arg_ptr(ctx, 1);
-	struct __brk_statfs st;
+	struct statfs *ubuf = syscall_arg_ptr(ctx, 1);
+	struct statfs st;
 	struct kstatfs ks;
 	struct thread *task = current_thread();
 	struct file *fp;
@@ -354,6 +379,10 @@ long sys_stat_fs_fd(const struct syscall_ctx *ctx)
 	if (!ubuf) {
 		file_put(fp);
 		return -EFAULT;
+	}
+	if (!fp->inode || !fp->inode->sb) {
+		file_put(fp);
+		return -ENOSYS;
 	}
 
 	ret = statfs(fp->inode->sb, &ks);
@@ -370,8 +399,8 @@ long sys_stat_fs_fd(const struct syscall_ctx *ctx)
 long sys_stat_fs(const struct syscall_ctx *ctx)
 {
 	const char *path = syscall_arg_ptr(ctx, 0);
-	struct __brk_statfs *ubuf = syscall_arg_ptr(ctx, 1);
-	struct __brk_statfs st;
+	struct statfs *ubuf = syscall_arg_ptr(ctx, 1);
+	struct statfs st;
 	struct kstatfs ks;
 	struct path p = { 0 };
 	struct inode *inode;
@@ -596,11 +625,22 @@ long sys_pipe(const struct syscall_ctx *ctx)
 {
 	int *pipefd = syscall_arg_ptr(ctx, 0);
 	int flags = syscall_arg_int(ctx, 1);
+	int ret;
 
 	if (!pipefd)
 		return -EFAULT;
 
-	return (u64)(long)do_pipe2(pipefd, flags);
+	ret = do_pipe2(pipefd, flags);
+	if (ret)
+		return ret;
+
+	if (flags & O_CLOEXEC) {
+		fdtable_set_cloexec(&current_process()->fdtable, pipefd[0],
+				    true);
+		fdtable_set_cloexec(&current_process()->fdtable, pipefd[1],
+				    true);
+	}
+	return 0;
 }
 
 long sys_dup(const struct syscall_ctx *ctx)
@@ -623,10 +663,120 @@ long sys_dup_fd(const struct syscall_ctx *ctx)
 	if (flags & ~O_CLOEXEC)
 		return -EINVAL;
 
-	err = fdtable_dup_fd2(&task->process->fdtable, oldfd, newfd);
+	err = fdtable_dup_fd2(&task->process->fdtable, oldfd, newfd,
+			      (flags & O_CLOEXEC) != 0);
 	if (err)
 		return err;
 	return newfd;
+}
+
+static int file_accmode(const struct file *fp)
+{
+	if ((fp->mode & (FMODE_READ | FMODE_WRITE)) ==
+	    (FMODE_READ | FMODE_WRITE))
+		return O_RDWR;
+	if (fp->mode & FMODE_WRITE)
+		return O_WRONLY;
+	return O_RDONLY;
+}
+
+long sys_fcntl(const struct syscall_ctx *ctx)
+{
+	int fd = syscall_arg_int(ctx, 0);
+	int cmd = syscall_arg_int(ctx, 1);
+	unsigned long arg = (unsigned long)syscall_arg_raw(ctx, 2);
+	struct file_desc_table *table = &current_process()->fdtable;
+	struct file *fp;
+	int ret;
+
+	switch (cmd) {
+	case F_DUPFD:
+	case F_DUPFD_CLOEXEC:
+		if ((int)arg < 0)
+			return -EINVAL;
+		return fdtable_dup_fd_from(table, fd, (int)arg,
+					   cmd == F_DUPFD_CLOEXEC);
+
+	case F_GETFD:
+		return fdtable_get_cloexec(table, fd);
+
+	case F_SETFD:
+		if (arg & ~FD_CLOEXEC)
+			return -EINVAL;
+		return fdtable_set_cloexec(table, fd, (arg & FD_CLOEXEC) != 0);
+
+	case F_GETFL:
+		fp = fdtable_get_file(table, fd);
+		if (IS_ERR(fp))
+			return PTR_ERR(fp);
+		ret = (int)fp->f_flags | file_accmode(fp);
+		file_put(fp);
+		return ret;
+
+	case F_SETFL: {
+		unsigned int set =
+			(unsigned int)arg &
+			(O_APPEND | O_NONBLOCK | FASYNC | O_DIRECT | O_NOATIME);
+		unsigned int old;
+
+		fp = fdtable_get_file(table, fd);
+		if (IS_ERR(fp))
+			return PTR_ERR(fp);
+		old = fp->f_flags;
+		fp->f_flags = (old & ~(O_APPEND | O_NONBLOCK | FASYNC |
+				       O_DIRECT | O_NOATIME)) |
+			      set;
+		if (fp->ops->setfl) {
+			ret = fp->ops->setfl(fp, fp->f_flags);
+			if (ret) {
+				fp->f_flags = old;
+				file_put(fp);
+				return ret;
+			}
+		}
+		file_put(fp);
+		return 0;
+	}
+
+	case F_GETOWN:
+	case F_SETOWN: {
+		fp = fdtable_get_file(table, fd);
+		if (IS_ERR(fp))
+			return PTR_ERR(fp);
+		file_put(fp);
+		return 0;
+	}
+
+	case F_GETLK:
+	case F_OFD_GETLK: {
+		struct flock fl;
+
+		fp = fdtable_get_file(table, fd);
+		if (IS_ERR(fp))
+			return PTR_ERR(fp);
+		file_put(fp);
+		if (copy_from_user(&fl, (const void *)arg, sizeof(fl)))
+			return -EFAULT;
+		fl.l_type = F_UNLCK;
+		if (copy_to_user((void *)arg, &fl, sizeof(fl)))
+			return -EFAULT;
+		return 0;
+	}
+
+	case F_SETLK:
+	case F_SETLKW:
+	case F_OFD_SETLK:
+	case F_OFD_SETLKW:
+		/* No advisory locking yet; validate the fd and report success. */
+		fp = fdtable_get_file(table, fd);
+		if (IS_ERR(fp))
+			return PTR_ERR(fp);
+		file_put(fp);
+		return 0;
+
+	default:
+		return -EINVAL;
+	}
 }
 
 long sys_seek(const struct syscall_ctx *ctx)
@@ -662,24 +812,23 @@ static bool getdents_filldir(struct dir_iterator *ctx, const char *name,
 			     unsigned int d_type)
 {
 	struct getdents_context *gctx;
-	struct __brk_dirent *de;
-
-	(void)offset;
+	struct linux_dirent64 *de;
 
 	gctx = container_of(ctx, struct getdents_context, ctx);
 	if (gctx->pos > gctx->size)
 		return false;
 
-	size_t len = offsetof(struct __brk_dirent, d_name) + namelen + 1;
-	len = align_up(len, alignof(struct __brk_dirent));
+	size_t len = offsetof(struct linux_dirent64, d_name) + namelen + 1;
+	len = align_up(len, 8);
 
-	if (len > gctx->size - gctx->pos || len > 0xffffffffu)
+	if (len > gctx->size - gctx->pos || len > 0xffffu)
 		return false;
 
-	de = (struct __brk_dirent *)(gctx->buf + gctx->pos);
+	de = (struct linux_dirent64 *)(gctx->buf + gctx->pos);
 	de->d_ino = ino;
-	de->d_reclen = (u32)len;
-	de->d_type = d_type;
+	de->d_off = offset;
+	de->d_reclen = (u16)len;
+	de->d_type = (u8)d_type;
 	memcpy(de->d_name, name, namelen);
 	de->d_name[namelen] = '\0';
 	gctx->pos += len;
@@ -693,16 +842,11 @@ long sys_read_dir(const struct syscall_ctx *ctx)
 	struct file *fp = NULL;
 	void *buf;
 	size_t size;
-	int flags;
 	int err;
 
 	fd = syscall_arg_int(ctx, 0);
 	buf = syscall_arg_ptr(ctx, 1);
 	size = syscall_arg_raw(ctx, 2);
-	flags = syscall_arg_int(ctx, 3);
-
-	if (flags)
-		return -EINVAL;
 
 	fp = fdtable_get_file(&current_process()->fdtable, fd);
 	if (IS_ERR(fp))

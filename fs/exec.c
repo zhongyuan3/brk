@@ -4,6 +4,7 @@
 #include <brk/align.h>
 #include <brk/assert.h>
 #include <brk/error.h>
+#include <brk/fdtable.h>
 #include <brk/fs.h>
 #include <brk/kmalloc.h>
 #include <brk/list.h>
@@ -18,16 +19,18 @@
 #include <brk/spinlock.h>
 #include <brk/string.h>
 #include <brk/task.h>
+#include <brk/timeconst.h>
 #include <brk/timekeeper.h>
 #include <brk/trap.h>
 #include <brk/types.h>
 #include <brk/vmalloc.h>
-#include <uapi/auxv.h>
+#include <uapi/asm/hwcap.h>
 #include <uapi/capability.h>
 #include <uapi/elf.h>
 #include <uapi/errno.h>
 #include <uapi/fcntl.h>
 #include <uapi/limits.h>
+#include <uapi/linux/auxvec.h>
 #include <uapi/stat.h>
 
 struct exec_args {
@@ -194,7 +197,7 @@ static void push_args(struct exec_args *args, user_addr_t *psp,
 	struct {
 		user_addr_t key;
 		user_addr_t val;
-	} auxv[16];
+	} auxv[20];
 	int naux = 0;
 	user_addr_t rand_uaddr = 0;
 	user_addr_t phdr_uaddr = 0;
@@ -248,6 +251,12 @@ static void push_args(struct exec_args *args, user_addr_t *psp,
 	auxv[naux++].val = info->gid;
 	auxv[naux].key = AT_EGID;
 	auxv[naux++].val = info->egid;
+	auxv[naux].key = AT_HWCAP;
+	auxv[naux++].val = COMPAT_HWCAP_ISA_I | COMPAT_HWCAP_ISA_M |
+			   COMPAT_HWCAP_ISA_A | COMPAT_HWCAP_ISA_F |
+			   COMPAT_HWCAP_ISA_D | COMPAT_HWCAP_ISA_C;
+	auxv[naux].key = AT_CLKTCK;
+	auxv[naux++].val = USER_HZ;
 	auxv[naux].key = AT_SECURE;
 	auxv[naux++].val = info->secure ? 1 : 0;
 	auxv[naux].key = AT_RANDOM;
@@ -1007,7 +1016,8 @@ static int __do_execve(const char *path, struct exec_args *args)
 
 		process->mm = new_mm;
 		uvm_space_free(old_mm);
-		signal_reset(process, task);
+		fdtable_close_on_exec(&process->fdtable);
+		signal_exec(process, task);
 		arch_setup_user_entry(task->frame, run_entry, sp, args->argc,
 				      argv_uaddr, envp_uaddr);
 		arch_frame_reset_user_fp(task->frame);

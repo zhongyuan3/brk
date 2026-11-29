@@ -16,7 +16,9 @@
 #define F_SEAL_WRITE 0x0008
 #define F_SEAL_FUTURE_WRITE 0x0010
 
+#ifndef AT_FDCWD
 #define AT_FDCWD (-100)
+#endif
 #define AT_SYMLINK_NOFOLLOW 0x100
 #define AT_EACCESS 0x200
 #define AT_REMOVEDIR 0x200

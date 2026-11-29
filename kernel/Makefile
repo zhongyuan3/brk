@@ -26,6 +26,7 @@ obj-y += spinlock.o
 obj-y += process.o
 obj-y += sched.o
 obj-y += sysproc.o
+obj-y += sysinfo.o
 obj-y += irqdesc.o
 obj-y += irqhandle.o
 obj-y += irqdomain.o

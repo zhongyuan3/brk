@@ -9,6 +9,7 @@
 #include <brk/types.h>
 #include <brk/uaccess.h>
 #include <uapi/errno.h>
+#include <uapi/fcntl.h>
 #include <uapi/socket.h>
 
 static int socket_from_fd(int fd, struct file **filep, struct socket **sockp)
@@ -38,6 +39,7 @@ long sys_create_sock(const struct syscall_ctx *ctx)
 	int type = syscall_arg_int(ctx, 1);
 	int protocol = syscall_arg_int(ctx, 2);
 	bool nonblock = (type & SOCK_NONBLOCK) != 0;
+	bool cloexec = (type & SOCK_CLOEXEC) != 0;
 	struct file *file;
 	struct socket *sock;
 	int fd;
@@ -56,12 +58,16 @@ long sys_create_sock(const struct syscall_ctx *ctx)
 		sock_release(sock);
 		return PTR_ERR(file);
 	}
+	if (nonblock)
+		file->f_flags |= O_NONBLOCK;
 
 	fd = fdtable_alloc_fd(&current_process()->fdtable, file);
 	if (fd < 0) {
 		file_put(file);
 		return fd;
 	}
+	if (cloexec)
+		fdtable_set_cloexec(&current_process()->fdtable, fd, true);
 	return fd;
 }
 
@@ -273,12 +279,16 @@ static u64 sys_accept_common(const struct syscall_ctx *ctx, unsigned int flags)
 		sock_release(newsock);
 		return PTR_ERR(nfile);
 	}
+	if (flags & SOCK_NONBLOCK)
+		nfile->f_flags |= O_NONBLOCK;
 
 	nfd = fdtable_alloc_fd(&current_process()->fdtable, nfile);
 	if (nfd < 0) {
 		file_put(nfile);
 		return nfd;
 	}
+	if (flags & SOCK_CLOEXEC)
+		fdtable_set_cloexec(&current_process()->fdtable, nfd, true);
 
 	if (uaddr && uaddrlen && newsock->ops->getname) {
 		struct __brk_sockaddr_in sa;

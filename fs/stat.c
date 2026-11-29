@@ -1,36 +1,65 @@
+#include <brk/dev_t.h>
 #include <brk/stat.h>
 #include <brk/string.h>
+#include <brk/timeconst.h>
 
-void kstat_to_statx(const struct kstat *ks, struct __brk_stat *stx)
+/* Linux's user-visible dev_t encoding (32-bit new_encode_dev). */
+static __u32 new_encode_dev(dev_t dev)
 {
-	memset(stx, 0, sizeof(*stx));
+	unsigned int major = MAJOR(dev);
+	unsigned int minor = MINOR(dev);
 
-	stx->st_dev = (__brk_u64)ks->dev;
-	stx->st_ino = ks->ino;
-	stx->st_rdev = (__brk_u64)ks->rdev;
-	stx->st_size = ks->size;
-	stx->st_blocks = ks->blocks;
-	stx->st_atime_ns = ks->atime;
-	stx->st_mtime_ns = ks->mtime;
-	stx->st_ctime_ns = ks->ctime;
-	stx->st_mode = ks->mode;
-	stx->st_nlink = ks->nlink;
-	stx->st_uid = ks->uid;
-	stx->st_gid = ks->gid;
-	stx->st_blksize = (__brk_s32)ks->blksize;
+	return (minor & 0xff) | (major << 8) | ((minor & ~0xff) << 12);
 }
 
-void kstatfs_to_statfs(const struct kstatfs *ks, struct __brk_statfs *st)
+static void ktime_to_stat_timespec(ktime_t t, __kernel_long_t *sec,
+				   __kernel_ulong_t *nsec)
 {
-	st->type = ks->type;
-	st->bsize = ks->bsize;
-	st->frsize = ks->frsize;
-	st->blocks = ks->blocks;
-	st->bfree = ks->bfree;
-	st->bavail = ks->bavail;
-	st->files = ks->files;
-	st->ffree = ks->ffree;
-	st->fsid = ks->fsid;
-	st->namelen = ks->namelen;
-	st->flags = ks->flags;
+	__kernel_long_t s = t / NS_PER_SEC;
+	__kernel_long_t ns = t % NS_PER_SEC;
+
+	if (ns < 0) {
+		s--;
+		ns += NS_PER_SEC;
+	}
+	*sec = s;
+	*nsec = (__kernel_ulong_t)ns;
+}
+
+void kstat_to_stat(const struct kstat *ks, struct stat *st)
+{
+	memset(st, 0, sizeof(*st));
+
+	st->st_dev = new_encode_dev(ks->dev);
+	st->st_ino = ks->ino;
+	st->st_mode = ks->mode;
+	st->st_nlink = ks->nlink;
+	st->st_uid = ks->uid;
+	st->st_gid = ks->gid;
+	st->st_rdev = new_encode_dev(ks->rdev);
+	st->st_size = ks->size;
+	st->st_blksize = (int)ks->blksize;
+	st->st_blocks = ks->blocks;
+
+	ktime_to_stat_timespec(ks->atime, &st->st_atime, &st->st_atime_nsec);
+	ktime_to_stat_timespec(ks->mtime, &st->st_mtime, &st->st_mtime_nsec);
+	ktime_to_stat_timespec(ks->ctime, &st->st_ctime, &st->st_ctime_nsec);
+}
+
+void kstatfs_to_statfs(const struct kstatfs *ks, struct statfs *st)
+{
+	memset(st, 0, sizeof(*st));
+
+	st->f_type = ks->type;
+	st->f_bsize = ks->bsize;
+	st->f_blocks = ks->blocks;
+	st->f_bfree = ks->bfree;
+	st->f_bavail = ks->bavail;
+	st->f_files = ks->files;
+	st->f_ffree = ks->ffree;
+	st->f_fsid.__val[0] = (int)(__u32)ks->fsid;
+	st->f_fsid.__val[1] = (int)(__u32)((u64)ks->fsid >> 32);
+	st->f_namelen = ks->namelen;
+	st->f_frsize = ks->frsize;
+	st->f_flags = ks->flags;
 }

@@ -4,10 +4,13 @@
 #include <brk/fs_types.h>
 #include <brk/spinlock_types.h>
 #include <brk/types.h>
+#include <stdbool.h>
 #include <uapi/limits.h>
 
 struct file_desc_table {
 	struct file *files[OPEN_MAX];
+	/* One close-on-exec bit per descriptor. */
+	u64 cloexec;
 	spinlock_t lock;
 };
 
@@ -28,7 +31,8 @@ void fdtable_copy(struct file_desc_table *dst, struct file_desc_table *src);
  * @table: The file descriptor table to allocate the file descriptor for
  * @file: The file system file to allocate the file descriptor for
  *
- * This function takes ownership of the @file.
+ * This function takes ownership of the @file.  The new descriptor does not
+ * have close-on-exec set.
  *
  * Return: The new file descriptor on success, or an error code on failure.
  */
@@ -60,23 +64,37 @@ struct file *fdtable_get_file(struct file_desc_table *table, int fd);
  * @table: The file descriptor table to duplicate the file descriptor for
  * @fd: The file descriptor to duplicate
  *
- * This function duplicates the file descriptor @fd.
- *
  * Return: The new file descriptor on success, or an error code on failure.
  */
 int fdtable_dup_fd(struct file_desc_table *table, int fd);
 
 /**
- * fdtable_dup_fd2() - Duplicate a file descriptor
+ * fdtable_dup_fd_from() - Duplicate a file descriptor at or above @minfd
+ * @table: The file descriptor table to duplicate the file descriptor for
+ * @oldfd: The file descriptor to duplicate
+ * @minfd: Lowest acceptable new descriptor
+ * @cloexec: Set close-on-exec on the new descriptor
+ */
+int fdtable_dup_fd_from(struct file_desc_table *table, int oldfd, int minfd,
+			bool cloexec);
+
+/**
+ * fdtable_dup_fd2() - Duplicate a file descriptor to a specific number
  * @table: The file descriptor table to duplicate the file descriptor for
  * @oldfd: The file descriptor to duplicate
  * @newfd: The new file descriptor
+ * @cloexec: Set close-on-exec on the new descriptor
  *
- * This function duplicates the file descriptor @oldfd to @newfd. If @newfd is
- * already open, it will be closed and the file descriptor will be duplicated.
- *
- * Return: 0 on success, or an error code on failure.
+ * If @newfd is already open, it is closed and replaced.  Return 0 on success
+ * or a negative errno.
  */
-int fdtable_dup_fd2(struct file_desc_table *table, int oldfd, int newfd);
+int fdtable_dup_fd2(struct file_desc_table *table, int oldfd, int newfd,
+		    bool cloexec);
+
+/* Return 1/0 for the close-on-exec bit, or -EBADF if @fd is not open. */
+int fdtable_get_cloexec(struct file_desc_table *table, int fd);
+int fdtable_set_cloexec(struct file_desc_table *table, int fd, bool cloexec);
+/* Close every descriptor marked close-on-exec (used by execve). */
+void fdtable_close_on_exec(struct file_desc_table *table);
 
 #endif

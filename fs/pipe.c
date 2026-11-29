@@ -426,6 +426,19 @@ static unsigned int pipe_poll(struct file *file, unsigned int events)
 	return rev & (events | POLLERR | POLLHUP);
 }
 
+static int pipe_setfl(struct file *file, unsigned int flags)
+{
+	struct anon_pipe *pipe;
+
+	if (!file || !file->inode)
+		return -EINVAL;
+	pipe = file->inode->private_data;
+	if (!pipe)
+		return -EINVAL;
+	pipe->nonblock = (flags & O_NONBLOCK) != 0;
+	return 0;
+}
+
 static const struct file_ops pipe_fifo_fops = {
 	.open = pipe_open,
 	.release = pipe_release,
@@ -433,6 +446,7 @@ static const struct file_ops pipe_fifo_fops = {
 	.write = pipe_write,
 	.llseek = pipe_llseek,
 	.poll = pipe_poll,
+	.setfl = pipe_setfl,
 };
 
 static unsigned long pipe_alloc_ino(void)
@@ -534,6 +548,9 @@ int anon_pipe_create(struct file **read_file, struct file **write_file,
 	}
 
 	path_put(&path);
+
+	rf->f_flags = flags & O_NONBLOCK;
+	wf->f_flags = flags & O_NONBLOCK;
 
 	*read_file = rf;
 	*write_file = wf;

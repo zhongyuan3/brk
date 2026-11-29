@@ -51,6 +51,9 @@ struct thread {
 	pid_t tid;
 	/* User address cleared and futex-woken on exit. */
 	int *clear_tid;
+	/* Linux robust futex list, per thread. */
+	void *robust_list;
+	size_t robust_list_len;
 
 	/* Embedded waiter, so a thread can never leave a stale stack pointer. */
 	struct futex_waiter futex;

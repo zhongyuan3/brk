@@ -385,6 +385,22 @@ static void thread_destroy(struct thread *thread)
 	thread_free(thread);
 }
 
+static void process_rlimits_init(struct process *process)
+{
+	for (int i = 0; i < RLIM_NLIMITS; i++) {
+		process->rlim[i].rlim_cur = RLIM_INFINITY;
+		process->rlim[i].rlim_max = RLIM_INFINITY;
+	}
+	process->rlim[RLIMIT_NOFILE].rlim_cur = OPEN_MAX;
+	process->rlim[RLIMIT_NOFILE].rlim_max = OPEN_MAX;
+	process->rlim[RLIMIT_STACK].rlim_cur = USTACK_SIZE;
+	process->rlim[RLIMIT_STACK].rlim_max = USTACK_SIZE;
+	process->rlim[RLIMIT_AS].rlim_cur = USER_SPACE_SIZE_MAX;
+	process->rlim[RLIMIT_AS].rlim_max = USER_SPACE_SIZE_MAX;
+	process->rlim[RLIMIT_NPROC].rlim_cur = 1024;
+	process->rlim[RLIMIT_NPROC].rlim_max = 1024;
+}
+
 struct process *process_create(struct process_create_args *args)
 {
 	struct process *process;
@@ -405,6 +421,7 @@ struct process *process_create(struct process_create_args *args)
 	fdtable_init(&process->fdtable);
 	fsinfo_init(&process->fsinfo);
 	spinlock_init(&process->rsrc_usage.lock, "process_resource_usage");
+	process_rlimits_init(process);
 
 	process->pid = pid_alloc();
 	if (process->pid < 0) {
@@ -506,6 +523,7 @@ struct process *process_create_idle(cpuid_t cpuid)
 	fdtable_init(&process->fdtable);
 	fsinfo_init(&process->fsinfo);
 	spinlock_init(&process->rsrc_usage.lock, "idle_resource_usage");
+	process_rlimits_init(process);
 	process->pid = 0;
 	process->pgid = 0;
 	process->sid = 0;
@@ -666,6 +684,18 @@ int process_snapshot_pids(pid_t *out, int max)
 	return n;
 }
 
+int process_count(void)
+{
+	struct process *process;
+	int n = 0;
+
+	irqstate_t flags = spin_lock_irqsave(&process_list_lock);
+	list_for_each_entry(process, &processes, list)
+		n++;
+	spin_unlock_irqrestore(&process_list_lock, flags);
+	return n;
+}
+
 bool process_pid_exists(pid_t pid)
 {
 	bool found;
@@ -743,6 +773,26 @@ kuid_t process_get_euid(struct process *process)
 	euid = process->cred.euid;
 	spin_unlock_irqrestore(&process->cred_lock, flags);
 	return euid;
+}
+
+kgid_t process_get_gid(struct process *process)
+{
+	kgid_t gid;
+	irqstate_t flags = spin_lock_irqsave(&process->cred_lock);
+
+	gid = process->cred.gid;
+	spin_unlock_irqrestore(&process->cred_lock, flags);
+	return gid;
+}
+
+kgid_t process_get_egid(struct process *process)
+{
+	kgid_t egid;
+	irqstate_t flags = spin_lock_irqsave(&process->cred_lock);
+
+	egid = process->cred.egid;
+	spin_unlock_irqrestore(&process->cred_lock, flags);
+	return egid;
 }
 
 kuid_t process_get_fsuid(struct process *process)
@@ -940,6 +990,8 @@ int process_fork(void)
 	child->cred = parent->cred;
 	spin_unlock_irqrestore(&parent->cred_lock, cred_flags);
 
+	memcpy(child->rlim, parent->rlim, sizeof(child->rlim));
+
 	fdtable_copy(&child->fdtable, &parent->fdtable);
 	fsinfo_copy(&child->fsinfo, &parent->fsinfo);
 	signal_copy(child, child->leader, parent, current_thread());
@@ -963,7 +1015,7 @@ failed:
 	return err;
 }
 
-int process_get_times(struct process *process, struct tms *times)
+int process_get_times(struct process *process, struct process_tms *times)
 {
 	if (!process)
 		return -EINVAL;

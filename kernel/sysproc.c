@@ -149,6 +149,31 @@ long sys_yield(const struct syscall_ctx *ctx)
 	return 0;
 }
 
+long sys_sched_getaffinity(const struct syscall_ctx *ctx)
+{
+	pid_t pid = syscall_arg_int(ctx, 0);
+	size_t cpusetsize = syscall_arg_size(ctx, 1);
+	unsigned long *umask = syscall_arg_ptr(ctx, 2);
+	unsigned long mask[16] = { 0 };
+	size_t copy;
+	int cpu;
+
+	if (pid != 0 && pid != current_process()->pid)
+		return pid > 0 ? -ESRCH : -EINVAL;
+	if (!umask || cpusetsize == 0)
+		return -EINVAL;
+
+	cpu = current_thread()->cpu;
+	if (cpu >= 0 && cpu < (int)(sizeof(mask) * 8))
+		mask[cpu / (sizeof(unsigned long) * 8)] |=
+			1UL << (cpu % (sizeof(unsigned long) * 8));
+
+	copy = cpusetsize < sizeof(mask) ? cpusetsize : sizeof(mask);
+	if (copy_to_user(umask, mask, copy))
+		return -EFAULT;
+	return 0;
+}
+
 long sys_get_proc(const struct syscall_ctx *ctx)
 {
 	struct process *process = current_process();
@@ -410,4 +435,430 @@ long sys_get_sid(const struct syscall_ctx *ctx)
 	if (pid == 0)
 		return current_process()->sid;
 	return process_get_sid(pid);
+}
+
+long sys_getpid(const struct syscall_ctx *ctx)
+{
+	(void)ctx;
+	return current_process()->pid;
+}
+
+long sys_gettid(const struct syscall_ctx *ctx)
+{
+	(void)ctx;
+	return current_thread()->tid;
+}
+
+long sys_getppid(const struct syscall_ctx *ctx)
+{
+	struct process *parent;
+	pid_t ppid;
+
+	(void)ctx;
+	irqstate_t flags = spin_lock_irqsave(&wait_lock);
+
+	parent = current_process()->parent;
+	ppid = parent ? parent->pid : 0;
+	spin_unlock_irqrestore(&wait_lock, flags);
+	return ppid;
+}
+
+long sys_getuid(const struct syscall_ctx *ctx)
+{
+	(void)ctx;
+	return process_get_uid(current_process());
+}
+
+long sys_geteuid(const struct syscall_ctx *ctx)
+{
+	(void)ctx;
+	return process_get_euid(current_process());
+}
+
+long sys_getgid(const struct syscall_ctx *ctx)
+{
+	(void)ctx;
+	return process_get_gid(current_process());
+}
+
+long sys_getegid(const struct syscall_ctx *ctx)
+{
+	(void)ctx;
+	return process_get_egid(current_process());
+}
+
+long sys_getresuid(const struct syscall_ctx *ctx)
+{
+	uid_t *ruid = syscall_arg_ptr(ctx, 0);
+	uid_t *euid = syscall_arg_ptr(ctx, 1);
+	uid_t *suid = syscall_arg_ptr(ctx, 2);
+	struct cred *cred = &current_process()->cred;
+	uid_t r, e, s;
+	irqstate_t flags;
+
+	if (!ruid || !euid || !suid)
+		return -EFAULT;
+	flags = spin_lock_irqsave(&current_process()->cred_lock);
+	r = cred->uid;
+	e = cred->euid;
+	s = cred->suid;
+	spin_unlock_irqrestore(&current_process()->cred_lock, flags);
+
+	if (copy_to_user(ruid, &r, sizeof(r)) ||
+	    copy_to_user(euid, &e, sizeof(e)) ||
+	    copy_to_user(suid, &s, sizeof(s)))
+		return -EFAULT;
+	return 0;
+}
+
+long sys_getresgid(const struct syscall_ctx *ctx)
+{
+	gid_t *rgid = syscall_arg_ptr(ctx, 0);
+	gid_t *egid = syscall_arg_ptr(ctx, 1);
+	gid_t *sgid = syscall_arg_ptr(ctx, 2);
+	struct cred *cred = &current_process()->cred;
+	gid_t r, e, s;
+	irqstate_t flags;
+
+	if (!rgid || !egid || !sgid)
+		return -EFAULT;
+	flags = spin_lock_irqsave(&current_process()->cred_lock);
+	r = cred->gid;
+	e = cred->egid;
+	s = cred->sgid;
+	spin_unlock_irqrestore(&current_process()->cred_lock, flags);
+
+	if (copy_to_user(rgid, &r, sizeof(r)) ||
+	    copy_to_user(egid, &e, sizeof(e)) ||
+	    copy_to_user(sgid, &s, sizeof(s)))
+		return -EFAULT;
+	return 0;
+}
+
+long sys_getgroups(const struct syscall_ctx *ctx)
+{
+	int size = syscall_arg_int(ctx, 0);
+	gid_t *ulist = syscall_arg_ptr(ctx, 1);
+	struct cred *cred = &current_process()->cred;
+	gid_t groups[NGROUPS_MAX];
+	int ngroups = 0;
+	irqstate_t flags;
+
+	flags = spin_lock_irqsave(&current_process()->cred_lock);
+	if (size == 0) {
+		ngroups = cred->ngroups;
+		spin_unlock_irqrestore(&current_process()->cred_lock, flags);
+		return ngroups;
+	}
+	if (size < cred->ngroups) {
+		spin_unlock_irqrestore(&current_process()->cred_lock, flags);
+		return -EINVAL;
+	}
+	ngroups = cred->ngroups;
+	memcpy(groups, cred->groups, sizeof(groups[0]) * (size_t)ngroups);
+	spin_unlock_irqrestore(&current_process()->cred_lock, flags);
+
+	if (!ulist)
+		return -EFAULT;
+	if (ngroups &&
+	    copy_to_user(ulist, groups, sizeof(groups[0]) * (size_t)ngroups))
+		return -EFAULT;
+	return ngroups;
+}
+
+long sys_setgroups(const struct syscall_ctx *ctx)
+{
+	int size = syscall_arg_int(ctx, 0);
+	const gid_t *ulist = syscall_arg_ptr(ctx, 1);
+	struct process *process = current_process();
+	gid_t groups[NGROUPS_MAX];
+	irqstate_t flags;
+
+	if (size < 0 || size > NGROUPS_MAX)
+		return -EINVAL;
+	if (size && !ulist)
+		return -EFAULT;
+	if (size &&
+	    copy_from_user(groups, ulist, sizeof(groups[0]) * (size_t)size))
+		return -EFAULT;
+
+	flags = spin_lock_irqsave(&process->cred_lock);
+	if (!cred_capable_locked(&process->cred, CAP_SETGID)) {
+		spin_unlock_irqrestore(&process->cred_lock, flags);
+		return -EPERM;
+	}
+	memcpy(process->cred.groups, groups, sizeof(groups[0]) * (size_t)size);
+	process->cred.ngroups = size;
+	spin_unlock_irqrestore(&process->cred_lock, flags);
+	return 0;
+}
+
+long sys_setuid(const struct syscall_ctx *ctx)
+{
+	struct process *process = current_process();
+	int uid = syscall_arg_int(ctx, 0);
+	struct cred *cred = &process->cred;
+	kuid_t old_euid;
+	irqstate_t flags;
+	long ret = 0;
+
+	if (uid < 0)
+		return -EINVAL;
+
+	flags = spin_lock_irqsave(&process->cred_lock);
+	old_euid = cred->euid;
+	if (cred_capable_locked(cred, CAP_SETUID)) {
+		cred->uid = (kuid_t)uid;
+		cred->euid = (kuid_t)uid;
+		cred->suid = (kuid_t)uid;
+		cred->fsuid = (kuid_t)uid;
+		update_caps_after_setuid_locked(process, old_euid);
+	} else if ((kuid_t)uid == cred->uid || (kuid_t)uid == cred->suid) {
+		cred->euid = (kuid_t)uid;
+		cred->fsuid = (kuid_t)uid;
+		update_caps_after_setuid_locked(process, old_euid);
+	} else if ((kuid_t)uid != cred->euid) {
+		ret = -EPERM;
+	}
+	spin_unlock_irqrestore(&process->cred_lock, flags);
+	return ret;
+}
+
+long sys_setgid(const struct syscall_ctx *ctx)
+{
+	struct process *process = current_process();
+	int gid = syscall_arg_int(ctx, 0);
+	struct cred *cred = &process->cred;
+	irqstate_t flags;
+	long ret = 0;
+
+	if (gid < 0)
+		return -EINVAL;
+
+	flags = spin_lock_irqsave(&process->cred_lock);
+	if (cred_capable_locked(cred, CAP_SETGID)) {
+		cred->gid = (kgid_t)gid;
+		cred->egid = (kgid_t)gid;
+		cred->sgid = (kgid_t)gid;
+		cred->fsgid = (kgid_t)gid;
+	} else if ((kgid_t)gid == cred->gid || (kgid_t)gid == cred->sgid) {
+		cred->egid = (kgid_t)gid;
+		cred->fsgid = (kgid_t)gid;
+	} else if ((kgid_t)gid != cred->egid) {
+		ret = -EPERM;
+	}
+	spin_unlock_irqrestore(&process->cred_lock, flags);
+	return ret;
+}
+
+long sys_setreuid(const struct syscall_ctx *ctx)
+{
+	struct process *process = current_process();
+	int ruid = syscall_arg_int(ctx, 0);
+	int euid = syscall_arg_int(ctx, 1);
+	struct cred *cred = &process->cred;
+	kuid_t old_euid;
+	irqstate_t flags;
+	long ret = 0;
+
+	flags = spin_lock_irqsave(&process->cred_lock);
+	if ((ruid >= 0 && !uid_slot_ok(cred, ruid)) ||
+	    (euid >= 0 && !uid_slot_ok(cred, euid))) {
+		spin_unlock_irqrestore(&process->cred_lock, flags);
+		return -EPERM;
+	}
+	old_euid = cred->euid;
+	if (ruid >= 0)
+		cred->uid = (kuid_t)ruid;
+	if (euid >= 0) {
+		cred->euid = (kuid_t)euid;
+		cred->suid = (kuid_t)euid;
+		cred->fsuid = (kuid_t)euid;
+	}
+	update_caps_after_setuid_locked(process, old_euid);
+	spin_unlock_irqrestore(&process->cred_lock, flags);
+	return ret;
+}
+
+long sys_setregid(const struct syscall_ctx *ctx)
+{
+	struct process *process = current_process();
+	int rgid = syscall_arg_int(ctx, 0);
+	int egid = syscall_arg_int(ctx, 1);
+	struct cred *cred = &process->cred;
+	irqstate_t flags;
+
+	flags = spin_lock_irqsave(&process->cred_lock);
+	if ((rgid >= 0 && !gid_slot_ok(cred, rgid)) ||
+	    (egid >= 0 && !gid_slot_ok(cred, egid))) {
+		spin_unlock_irqrestore(&process->cred_lock, flags);
+		return -EPERM;
+	}
+	if (rgid >= 0)
+		cred->gid = (kgid_t)rgid;
+	if (egid >= 0) {
+		cred->egid = (kgid_t)egid;
+		cred->sgid = (kgid_t)egid;
+		cred->fsgid = (kgid_t)egid;
+	}
+	spin_unlock_irqrestore(&process->cred_lock, flags);
+	return 0;
+}
+
+static long do_setresuid(int ruid, int euid, int suid)
+{
+	struct process *process = current_process();
+	struct cred *cred = &process->cred;
+	kuid_t old_euid;
+	irqstate_t flags;
+
+	flags = spin_lock_irqsave(&process->cred_lock);
+	if ((ruid >= 0 && !uid_slot_ok(cred, ruid)) ||
+	    (euid >= 0 && !uid_slot_ok(cred, euid)) ||
+	    (suid >= 0 && !uid_slot_ok(cred, suid))) {
+		spin_unlock_irqrestore(&process->cred_lock, flags);
+		return -EPERM;
+	}
+	old_euid = cred->euid;
+	if (ruid >= 0)
+		cred->uid = (kuid_t)ruid;
+	if (euid >= 0) {
+		cred->euid = (kuid_t)euid;
+		cred->fsuid = (kuid_t)euid;
+	}
+	if (suid >= 0)
+		cred->suid = (kuid_t)suid;
+	update_caps_after_setuid_locked(process, old_euid);
+	spin_unlock_irqrestore(&process->cred_lock, flags);
+	return 0;
+}
+
+long sys_setresuid(const struct syscall_ctx *ctx)
+{
+	return do_setresuid(syscall_arg_int(ctx, 0), syscall_arg_int(ctx, 1),
+			    syscall_arg_int(ctx, 2));
+}
+
+static long do_setresgid(int rgid, int egid, int sgid)
+{
+	struct process *process = current_process();
+	struct cred *cred = &process->cred;
+	irqstate_t flags;
+
+	flags = spin_lock_irqsave(&process->cred_lock);
+	if ((rgid >= 0 && !gid_slot_ok(cred, rgid)) ||
+	    (egid >= 0 && !gid_slot_ok(cred, egid)) ||
+	    (sgid >= 0 && !gid_slot_ok(cred, sgid))) {
+		spin_unlock_irqrestore(&process->cred_lock, flags);
+		return -EPERM;
+	}
+	if (rgid >= 0)
+		cred->gid = (kgid_t)rgid;
+	if (egid >= 0) {
+		cred->egid = (kgid_t)egid;
+		cred->fsgid = (kgid_t)egid;
+	}
+	if (sgid >= 0)
+		cred->sgid = (kgid_t)sgid;
+	spin_unlock_irqrestore(&process->cred_lock, flags);
+	return 0;
+}
+
+long sys_setresgid(const struct syscall_ctx *ctx)
+{
+	return do_setresgid(syscall_arg_int(ctx, 0), syscall_arg_int(ctx, 1),
+			    syscall_arg_int(ctx, 2));
+}
+
+long sys_setfsuid(const struct syscall_ctx *ctx)
+{
+	struct process *process = current_process();
+	int uid = syscall_arg_int(ctx, 0);
+	struct cred *cred = &process->cred;
+	kuid_t old;
+	irqstate_t flags;
+
+	if (uid < 0)
+		return -EINVAL;
+
+	flags = spin_lock_irqsave(&process->cred_lock);
+	old = cred->fsuid;
+	if (cred_capable_locked(cred, CAP_SETUID) || (kuid_t)uid == cred->uid ||
+	    (kuid_t)uid == cred->euid || (kuid_t)uid == cred->suid ||
+	    (kuid_t)uid == cred->fsuid)
+		cred->fsuid = (kuid_t)uid;
+	spin_unlock_irqrestore(&process->cred_lock, flags);
+	return (long)old;
+}
+
+long sys_setfsgid(const struct syscall_ctx *ctx)
+{
+	struct process *process = current_process();
+	int gid = syscall_arg_int(ctx, 0);
+	struct cred *cred = &process->cred;
+	kgid_t old;
+	irqstate_t flags;
+
+	if (gid < 0)
+		return -EINVAL;
+
+	flags = spin_lock_irqsave(&process->cred_lock);
+	old = cred->fsgid;
+	if (cred_capable_locked(cred, CAP_SETGID) || (kgid_t)gid == cred->gid ||
+	    (kgid_t)gid == cred->egid || (kgid_t)gid == cred->sgid ||
+	    (kgid_t)gid == cred->fsgid)
+		cred->fsgid = (kgid_t)gid;
+	spin_unlock_irqrestore(&process->cred_lock, flags);
+	return (long)old;
+}
+
+long sys_set_tid_address(const struct syscall_ctx *ctx)
+{
+	struct thread *thread = current_thread();
+	int *tidptr = syscall_arg_ptr(ctx, 0);
+
+	if (tidptr &&
+	    !user_range_ok((user_addr_t)(uintptr_t)tidptr, sizeof(*tidptr)))
+		return -EFAULT;
+	thread->clear_tid = tidptr;
+	return thread->tid;
+}
+
+long sys_set_robust_list(const struct syscall_ctx *ctx)
+{
+	struct thread *thread = current_thread();
+	void *head = syscall_arg_ptr(ctx, 0);
+	size_t len = syscall_arg_size(ctx, 1);
+
+	/* sizeof(struct robust_list_head) on rv64. */
+	if (len != 3 * sizeof(void *))
+		return -EINVAL;
+	if (head && !user_range_ok((user_addr_t)(uintptr_t)head, len))
+		return -EFAULT;
+
+	thread->robust_list = head;
+	thread->robust_list_len = len;
+	return 0;
+}
+
+long sys_get_robust_list(const struct syscall_ctx *ctx)
+{
+	int pid = syscall_arg_int(ctx, 0);
+	void **uhead = syscall_arg_ptr(ctx, 1);
+	size_t *ulen = syscall_arg_ptr(ctx, 2);
+	struct thread *thread = current_thread();
+	void *head;
+	size_t len;
+
+	if (pid != 0 && pid != thread->tid)
+		return -ESRCH;
+	if (!uhead || !ulen)
+		return -EFAULT;
+
+	head = thread->robust_list;
+	len = thread->robust_list_len;
+	if (copy_to_user(uhead, &head, sizeof(head)) ||
+	    copy_to_user(ulen, &len, sizeof(len)))
+		return -EFAULT;
+	return 0;
 }

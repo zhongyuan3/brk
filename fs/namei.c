@@ -164,6 +164,8 @@ retry:
 		path_put(&path);
 		return ERR_CAST(file);
 	}
+	file->f_flags = flags & (O_APPEND | O_NONBLOCK | O_DSYNC | O_SYNC |
+				 O_DIRECT | O_NOATIME | FASYNC | O_PATH);
 
 	if (perm_mask & MAY_WRITE)
 		file_remove_privs(file);

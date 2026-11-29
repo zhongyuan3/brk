@@ -49,6 +49,8 @@ int uvm_cow_protect(struct uvm_space *mm, user_addr_t addr);
 /* True when the leaf PTE for @addr carries the software COW marker. */
 bool uvm_pte_is_cow(struct uvm_space *mm, user_addr_t addr);
 int uvm_munmap(struct uvm_space *mm, user_addr_t addr, size_t len);
+/* Resize the brk heap; returns the resulting break (old break on failure). */
+user_addr_t uvm_brk(struct uvm_space *mm, user_addr_t newbrk);
 int uvm_mprotect(struct uvm_space *mm, user_addr_t addr, size_t len, int prot);
 int uvm_msync(struct uvm_space *mm, user_addr_t addr, size_t len, int flags);
 /* True if [addr, addr+size) overlaps an existing user mapping. */

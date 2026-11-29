@@ -10,7 +10,8 @@
 
 /* Kernel tick rate and derived user-visible clock tick rate. */
 #define HZ 1000
-#define USER_HZ HZ
+/* Linux userspace clock tick rate: times(2), sysinfo(2), /proc. */
+#define USER_HZ 100
 #define TICK_NS (NS_PER_SEC / HZ)
 
 #define SEC_PER_MIN 60
