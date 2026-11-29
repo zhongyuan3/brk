@@ -9,6 +9,7 @@
 #include <brk/init.h>
 #include <brk/irq.h>
 #include <brk/irqchip.h>
+#include <brk/mem.h>
 #include <brk/mm.h>
 #include <brk/mqueue.h>
 #include <brk/net.h>
@@ -48,6 +49,7 @@ void start_kernel(void)
 	page_cache_init();
 	blkdev_registry_init();
 	chrdev_registry_init();
+	mem_dev_init();
 	platform_bus_init();
 	virtio_bus_init();
 	plic_driver_register();
