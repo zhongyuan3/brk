@@ -285,12 +285,15 @@ static void push_args(struct exec_args *args, user_addr_t *psp,
 	*pargv = argv_uaddr;
 	*penvp = envp_uaddr;
 
-	ksp -= sizeof(int);
-	sp -= sizeof(int);
-	*(int *)ksp = args->argc;
-
-	ksp = align_down(ksp, 16);
-	sp = align_down(sp, 16);
+	/*
+	 * Linux stores argc as an XLEN-sized word.  The old BRK crt read
+	 * argc from a0 and only needed the stack for the pointer arrays,
+	 * so it used a 4-byte word here; musl reads the SysV layout and
+	 * would otherwise see argc as zero and misplace envp/auxv.
+	 */
+	ksp -= sizeof(long);
+	sp -= sizeof(long);
+	*(long *)ksp = args->argc;
 
 	*psp = sp;
 }
