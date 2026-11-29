@@ -105,6 +105,10 @@ long sys_kill(const struct syscall_ctx *ctx);
 long sys_tkill(const struct syscall_ctx *ctx);
 long sys_tgkill(const struct syscall_ctx *ctx);
 long sys_set_sigact(const struct syscall_ctx *ctx);
+long sys_rt_sigaction(const struct syscall_ctx *ctx);
+long sys_rt_sigprocmask(const struct syscall_ctx *ctx);
+long sys_rt_sigpending(const struct syscall_ctx *ctx);
+long sys_sigaltstack(const struct syscall_ctx *ctx);
 long sys_set_sigmask(const struct syscall_ctx *ctx);
 long sys_restore_ctx(const struct syscall_ctx *ctx);
 long sys_chdir_fd(const struct syscall_ctx *ctx);
@@ -155,6 +159,8 @@ long sys_dup_fd(const struct syscall_ctx *ctx);
 
 long sys_get_sigpend(const struct syscall_ctx *ctx);
 long sys_wait_sig(const struct syscall_ctx *ctx);
+long sys_rt_sigsuspend(const struct syscall_ctx *ctx);
+long sys_rt_sigtimedwait(const struct syscall_ctx *ctx);
 
 long sys_open_mq(const struct syscall_ctx *ctx);
 long sys_unlink_mq(const struct syscall_ctx *ctx);

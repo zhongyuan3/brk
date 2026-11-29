@@ -66,6 +66,7 @@ struct uvm_space *uvm_space_create(void)
 
 	mm->brk = 0;
 	mm->mmap_top = 0;
+	mm->sigtramp = 0;
 
 	return mm;
 }
@@ -484,6 +485,7 @@ int uvm_space_copy(struct uvm_space *dst, struct uvm_space *src)
 
 	dst->brk = src->brk;
 	dst->mmap_top = src->mmap_top;
+	dst->sigtramp = src->sigtramp;
 	return 0;
 }
 

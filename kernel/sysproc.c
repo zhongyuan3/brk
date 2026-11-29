@@ -12,6 +12,7 @@
 #include <brk/thread.h>
 #include <brk/uaccess.h>
 #include <brk/vmalloc.h>
+#include <uapi/asm-generic/siginfo.h>
 #include <uapi/errno.h>
 #include <uapi/linux/sched.h>
 #include <uapi/linux/wait.h>
@@ -23,7 +24,7 @@ long sys_wait(const struct syscall_ctx *ctx)
 {
 	int idtype = syscall_arg_int(ctx, 0);
 	pid_t id = syscall_arg_int(ctx, 1);
-	__brk_siginfo_t *infop = syscall_arg_ptr(ctx, 2);
+	siginfo_t *infop = syscall_arg_ptr(ctx, 2);
 	int options = syscall_arg_int(ctx, 3);
 	struct rusage *urus = syscall_arg_ptr(ctx, 4);
 	kuid_t uid = 0;
@@ -61,7 +62,7 @@ long sys_wait(const struct syscall_ctx *ctx)
 		return -EFAULT;
 
 	if (infop) {
-		__brk_siginfo_t si = { 0 };
+		siginfo_t si = { 0 };
 
 		if (ret == 0) {
 			si.si_signo = 0;

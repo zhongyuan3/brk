@@ -85,6 +85,20 @@ static const struct syscall_desc systable[__NR_syscalls] = {
 	[__NR_msync] = SYSCALL_DESC("msync", 3, 0, 0, sys_msync),
 
 	[__NR_clone] = SYSCALL_DESC("clone", 5, 0, 0, sys_clone),
+	[__NR_rt_sigaction] =
+		SYSCALL_DESC("rt_sigaction", 4, 0, 0, sys_rt_sigaction),
+	[__NR_rt_sigprocmask] =
+		SYSCALL_DESC("rt_sigprocmask", 4, 0, 0, sys_rt_sigprocmask),
+	[__NR_rt_sigpending] =
+		SYSCALL_DESC("rt_sigpending", 2, 0, 0, sys_rt_sigpending),
+	[__NR_sigaltstack] =
+		SYSCALL_DESC("sigaltstack", 2, 0, 0, sys_sigaltstack),
+	[__NR_rt_sigsuspend] = SYSCALL_DESC(
+		"rt_sigsuspend", 2, 0, SYSCALL_RESTARTABLE, sys_rt_sigsuspend),
+	[__NR_rt_sigtimedwait] =
+		SYSCALL_DESC("rt_sigtimedwait", 4, 0, 0, sys_rt_sigtimedwait),
+	[__NR_rt_sigreturn] =
+		SYSCALL_DESC("rt_sigreturn", 0, 0, 0, sys_restore_ctx),
 	[__NR_execve] = SYSCALL_DESC("execve", 3, 0, 0, sys_exec),
 	[__NR_wait4] =
 		SYSCALL_DESC("wait4", 4, 0, SYSCALL_RESTARTABLE, sys_wait4),

@@ -64,6 +64,8 @@ struct uvm_space {
 	struct uvm_region *stack;
 	struct uvm_region *heap;
 	user_addr_t brk;
+	/* Per-mm executable signal-return trampoline, allocated lazily. */
+	user_addr_t sigtramp;
 	/* Top-down mmap allocation cursor, below the user stack. */
 	user_addr_t mmap_top;
 	/* Serializes all address-space mutations across threads. */

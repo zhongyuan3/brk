@@ -346,6 +346,7 @@ static ssize_t pipe_write(struct file *file, const char *buf, size_t size,
 		flags = spin_lock_irqsave(&pipe->lock);
 		if (pipe->readers == 0) {
 			spin_unlock_irqrestore(&pipe->lock, flags);
+			signal_send_process(current_process(), SIGPIPE);
 			return total ? total : -EPIPE;
 		}
 		while (pipe->count == PIPE_RING_CAP) {
@@ -364,6 +365,7 @@ static ssize_t pipe_write(struct file *file, const char *buf, size_t size,
 			}
 			if (pipe->readers == 0) {
 				spin_unlock_irqrestore(&pipe->lock, flags);
+				signal_send_process(current_process(), SIGPIPE);
 				return total ? total : -EPIPE;
 			}
 		}

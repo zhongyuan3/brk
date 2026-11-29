@@ -54,6 +54,10 @@ struct thread {
 	/* Linux robust futex list, per thread. */
 	void *robust_list;
 	size_t robust_list_len;
+	/* Alternate signal stack. */
+	user_addr_t altstack_sp;
+	size_t altstack_size;
+	int altstack_flags;
 
 	/* Embedded waiter, so a thread can never leave a stale stack pointer. */
 	struct futex_waiter futex;
@@ -77,6 +81,9 @@ struct thread {
 	u64 pending;
 	/* protected by process->sigactions->lock */
 	u64 blocked;
+	/* rt_sigsuspend(): mask to restore after the handler returns. */
+	u64 saved_blocked;
+	bool restore_blocked;
 	/* protected by process->sigactions->lock */
 	user_addr_t sigframe_sp;
 	/* protected by process->sigactions->lock */

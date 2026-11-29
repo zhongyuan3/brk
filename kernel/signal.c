@@ -15,8 +15,12 @@
 #include <brk/types.h>
 #include <brk/uaccess.h>
 #include <stdint.h>
+#include <uapi/asm-generic/siginfo.h>
 #include <uapi/errno.h>
 #include <uapi/signal.h>
+
+/* Kernel sigset_t bit for signal @sig (Linux numbering starts at 1). */
+#define SIGBIT(sig) (1ULL << ((sig) - 1))
 
 /* Legacy wait_sig flag; this handler disappears with rt_sigtimedwait. */
 #define SIG_WAIT_SETMASK 1
@@ -78,13 +82,13 @@ static u64 thread_deliverable_locked(struct thread *thread)
 		u64 nodfer = 0;
 		int sig;
 
-		deliver &= (1ULL << SIGKILL);
+		deliver &= SIGBIT(SIGKILL);
 		for (sig = 1; sig < NSIG; ++sig) {
-			if (!(thread_pending_locked(thread) & (1ULL << sig)))
+			if (!(thread_pending_locked(thread) & SIGBIT(sig)))
 				continue;
 			if (thread->process->sigactions.actions[sig].sa_flags &
 			    SA_NODEFER)
-				nodfer |= (1ULL << sig);
+				nodfer |= SIGBIT(sig);
 		}
 		deliver |= nodfer & ~thread->blocked;
 	}
@@ -100,7 +104,7 @@ static int get_next_signal_locked(struct thread *thread)
 		return 0;
 
 	for (int sig = 1; sig < NSIG; ++sig) {
-		if (deliver & (1ULL << sig))
+		if (deliver & SIGBIT(sig))
 			return sig;
 	}
 	return 0;
@@ -131,6 +135,8 @@ static void signal_reset_signal_sets_locked(struct thread *thread)
 {
 	thread->pending = 0;
 	thread->blocked = 0;
+	thread->saved_blocked = 0;
+	thread->restore_blocked = false;
 	thread->in_handler = false;
 	thread->sigframe_sp = 0;
 }
@@ -162,6 +168,10 @@ void signal_exec(struct process *process, struct thread *thread)
 	thread->pending = 0;
 	thread->in_handler = false;
 	thread->sigframe_sp = 0;
+	thread->restore_blocked = false;
+	thread->altstack_sp = 0;
+	thread->altstack_size = 0;
+	thread->altstack_flags = SS_DISABLE;
 	process->shared_pending = 0;
 	for (int i = 0; i < NSIG; i++) {
 		if (process->sigactions.actions[i].sa_handler == SIG_IGN)
@@ -175,8 +185,8 @@ void signal_exec(struct process *process, struct thread *thread)
 
 static void clear_pending_locked(struct thread *thread, int sig)
 {
-	thread->pending &= ~(1ULL << sig);
-	thread->process->shared_pending &= ~(1ULL << sig);
+	thread->pending &= ~SIGBIT(sig);
+	thread->process->shared_pending &= ~SIGBIT(sig);
 }
 
 bool signal_pending(struct thread *thread)
@@ -191,7 +201,7 @@ bool signal_pending(struct thread *thread)
 	flags = spin_lock_irqsave(&thread->process->sigactions.lock);
 	deliver = thread_deliverable_locked(thread);
 	for (int sig = 1; sig < NSIG; ++sig) {
-		if (!(deliver & (1ULL << sig)))
+		if (!(deliver & SIGBIT(sig)))
 			continue;
 		if (!signal_is_actionable_locked(thread->process, sig))
 			continue;
@@ -318,7 +328,7 @@ void signal_send(struct thread *thread, int sig)
 	}
 	sflags = spin_lock_irqsave(&thread->process->sigactions.lock);
 	spin_unlock_irqrestore(&thread->lock, tflags);
-	thread->pending |= (1ULL << sig);
+	thread->pending |= SIGBIT(sig);
 	spin_unlock_irqrestore(&thread->process->sigactions.lock, sflags);
 
 	thread_wake(thread);
@@ -336,7 +346,7 @@ static struct thread *process_pick_live_thread_locked(struct process *process,
 		if (thread->state == THREAD_STATE_ZOMBIE)
 			continue;
 		blocked = atomic_load_n(&thread->blocked, ATOMIC_RELAXED);
-		if (!(blocked & (1ULL << sig)))
+		if (!(blocked & SIGBIT(sig)))
 			return thread;
 		if (!fallback)
 			fallback = thread;
@@ -360,7 +370,7 @@ void signal_send_process(struct process *process, int sig)
 	wake = process_pick_live_thread_locked(process, sig);
 	sflags = spin_lock_irqsave(&process->sigactions.lock);
 	spin_unlock_irqrestore(&process->lock, flags);
-	process->shared_pending |= (1ULL << sig);
+	process->shared_pending |= SIGBIT(sig);
 	spin_unlock_irqrestore(&process->sigactions.lock, sflags);
 
 	if (wake)
@@ -388,13 +398,16 @@ static bool setup_signal_frame_locked(struct thread *thread, int sig,
 				      u64 handler)
 {
 	struct process *process = thread->process;
+	struct __brk_sigaction *act = &process->sigactions.actions[sig];
 
 	if (!arch_setup_signal_frame(thread, sig, (user_addr_t)handler))
 		return false;
 
-	if (!(process->sigactions.actions[sig].sa_flags & SA_NODEFER))
-		thread->blocked |= (1ULL << sig);
-	thread->blocked |= process->sigactions.actions[sig].sa_mask;
+	if (!(act->sa_flags & SA_NODEFER))
+		thread->blocked |= SIGBIT(sig);
+	thread->blocked |= act->sa_mask;
+	if (act->sa_flags & SA_RESETHAND)
+		act->sa_handler = SIG_DFL;
 	clear_pending_locked(thread, sig);
 	thread->in_handler = true;
 	return true;
@@ -475,6 +488,8 @@ void signal_copy(struct process *dst_process, struct thread *dst_thread,
 
 	dst_thread->pending = 0;
 	dst_thread->blocked = src_thread->blocked;
+	dst_thread->saved_blocked = 0;
+	dst_thread->restore_blocked = false;
 	dst_thread->in_handler = false;
 	dst_thread->sigframe_sp = 0;
 	dst_process->shared_pending = 0;
@@ -496,6 +511,10 @@ u64 signal_do_sigreturn(struct thread *thread)
 		goto unlock_and_return;
 	}
 
+	if (thread->restore_blocked) {
+		thread->blocked = thread->saved_blocked;
+		thread->restore_blocked = false;
+	}
 	thread->in_handler = false;
 
 unlock_and_return:
@@ -550,8 +569,8 @@ int signal_do_sigprocmask(struct thread *thread, int how, const sigset_t *set,
 				&thread->process->sigactions.lock, flags);
 			return -EINVAL;
 		}
-		newblocked &= ~(1ULL << SIGKILL);
-		newblocked &= ~(1ULL << SIGSTOP);
+		newblocked &= ~SIGBIT(SIGKILL);
+		newblocked &= ~SIGBIT(SIGSTOP);
 		thread->blocked = newblocked;
 	}
 	spin_unlock_irqrestore(&thread->process->sigactions.lock, flags);
@@ -632,8 +651,6 @@ long sys_wait_sig(const struct syscall_ctx *ctx)
 		return -EINVAL;
 	if (copy_from_user(&set, uset, sizeof(set)))
 		return -EFAULT;
-	if (set & ~(((u64)1 << NSIG) - 1))
-		return -EINVAL;
 
 	if (wflags & SIG_WAIT_SETMASK) {
 		/*
@@ -645,8 +662,8 @@ long sys_wait_sig(const struct syscall_ctx *ctx)
 		 * with the caller's own mask.
 		 */
 		flags = spin_lock_irqsave(&thread->process->sigactions.lock);
-		set &= ~(1ULL << SIGKILL);
-		set &= ~(1ULL << SIGSTOP);
+		set &= ~SIGBIT(SIGKILL);
+		set &= ~SIGBIT(SIGSTOP);
 		thread->blocked = set;
 		spin_unlock_irqrestore(&thread->process->sigactions.lock,
 				       flags);
@@ -669,8 +686,8 @@ long sys_wait_sig(const struct syscall_ctx *ctx)
 	for (;;) {
 		flags = spin_lock_irqsave(&thread->process->sigactions.lock);
 		for (sig = 1; sig < NSIG; sig++) {
-			if ((set & (1ULL << sig)) &&
-			    (thread_pending_locked(thread) & (1ULL << sig)))
+			if ((set & SIGBIT(sig)) &&
+			    (thread_pending_locked(thread) & SIGBIT(sig)))
 				break;
 		}
 
@@ -732,6 +749,251 @@ long sys_wait_sig(const struct syscall_ctx *ctx)
 
 long sys_restore_ctx(const struct syscall_ctx *ctx)
 {
+	long ret;
+
 	(void)ctx;
-	return signal_do_sigreturn(current_thread());
+	ret = (long)signal_do_sigreturn(current_thread());
+
+	if (ret < 0) {
+		signal_send(current_thread(), SIGSEGV);
+		return 0;
+	}
+	return ret;
+}
+
+static void sigaction_from_user(const struct sigaction *u,
+				struct __brk_sigaction *k)
+{
+	k->sa_handler = u->sa_handler;
+	k->sa_flags = u->sa_flags;
+	k->sa_mask = u->sa_mask;
+}
+
+static void sigaction_to_user(const struct __brk_sigaction *k,
+			      struct sigaction *u)
+{
+	u->sa_handler = k->sa_handler;
+	u->sa_flags = k->sa_flags;
+	u->sa_mask = k->sa_mask;
+}
+
+long sys_rt_sigaction(const struct syscall_ctx *ctx)
+{
+	int sig = syscall_arg_int(ctx, 0);
+	const struct sigaction *uact = syscall_arg_ptr(ctx, 1);
+	struct sigaction *uoact = syscall_arg_ptr(ctx, 2);
+	size_t sigsetsize = syscall_arg_size(ctx, 3);
+	struct __brk_sigaction act, oact;
+	struct sigaction user_act, user_oact;
+	int ret;
+
+	if (sigsetsize != sizeof(sigset_t))
+		return -EINVAL;
+
+	if (uact) {
+		if (copy_from_user(&user_act, uact, sizeof(user_act)))
+			return -EFAULT;
+		sigaction_from_user(&user_act, &act);
+	}
+
+	ret = signal_do_sigaction(current_process(), sig, uact ? &act : NULL,
+				  uoact ? &oact : NULL);
+	if (ret)
+		return ret;
+
+	if (uoact) {
+		sigaction_to_user(&oact, &user_oact);
+		if (copy_to_user(uoact, &user_oact, sizeof(user_oact)))
+			return -EFAULT;
+	}
+	return 0;
+}
+
+long sys_rt_sigprocmask(const struct syscall_ctx *ctx)
+{
+	int how = syscall_arg_int(ctx, 0);
+	const sigset_t *uset = syscall_arg_ptr(ctx, 1);
+	sigset_t *uold = syscall_arg_ptr(ctx, 2);
+	size_t sigsetsize = syscall_arg_size(ctx, 3);
+	sigset_t set, old;
+	int ret;
+
+	if (sigsetsize != sizeof(sigset_t))
+		return -EINVAL;
+	if (uset && copy_from_user(&set, uset, sizeof(set)))
+		return -EFAULT;
+
+	ret = signal_do_sigprocmask(current_thread(), how, uset ? &set : NULL,
+				    uold ? &old : NULL);
+	if (ret)
+		return ret;
+	if (uold && copy_to_user(uold, &old, sizeof(old)))
+		return -EFAULT;
+	return 0;
+}
+
+long sys_rt_sigpending(const struct syscall_ctx *ctx)
+{
+	sigset_t *uset = syscall_arg_ptr(ctx, 0);
+	size_t sigsetsize = syscall_arg_size(ctx, 1);
+	struct thread *thread = current_thread();
+	sigset_t set;
+	irqstate_t flags;
+
+	if (sigsetsize != sizeof(sigset_t))
+		return -EINVAL;
+	if (!uset)
+		return -EFAULT;
+
+	flags = spin_lock_irqsave(&thread->process->sigactions.lock);
+	set = thread_pending_locked(thread) & thread->blocked;
+	spin_unlock_irqrestore(&thread->process->sigactions.lock, flags);
+
+	if (copy_to_user(uset, &set, sizeof(set)))
+		return -EFAULT;
+	return 0;
+}
+
+long sys_sigaltstack(const struct syscall_ctx *ctx)
+{
+	const stack_t *uss = syscall_arg_ptr(ctx, 0);
+	stack_t *uoss = syscall_arg_ptr(ctx, 1);
+	struct thread *thread = current_thread();
+	stack_t old;
+
+	if (uoss) {
+		memset(&old, 0, sizeof(old));
+		old.ss_sp = (void *)(uintptr_t)thread->altstack_sp;
+		old.ss_size = thread->altstack_size;
+		old.ss_flags = thread->altstack_flags;
+	}
+
+	if (uss) {
+		stack_t ss;
+
+		if (copy_from_user(&ss, uss, sizeof(ss)))
+			return -EFAULT;
+		if (ss.ss_flags & ~(SS_DISABLE | SS_ONSTACK))
+			return -EINVAL;
+		if (ss.ss_flags & SS_ONSTACK)
+			return -EINVAL;
+		if (ss.ss_flags & SS_DISABLE) {
+			thread->altstack_sp = 0;
+			thread->altstack_size = 0;
+			thread->altstack_flags = SS_DISABLE;
+		} else {
+			if (!ss.ss_sp || ss.ss_size < MINSIGSTKSZ)
+				return -EINVAL;
+			thread->altstack_sp = (user_addr_t)(uintptr_t)ss.ss_sp;
+			thread->altstack_size = ss.ss_size;
+			thread->altstack_flags = 0;
+		}
+	}
+
+	if (uoss && copy_to_user(uoss, &old, sizeof(old)))
+		return -EFAULT;
+	return 0;
+}
+
+long sys_rt_sigsuspend(const struct syscall_ctx *ctx)
+{
+	const sigset_t *uset = syscall_arg_ptr(ctx, 0);
+	size_t sigsetsize = syscall_arg_size(ctx, 1);
+	struct thread *thread = current_thread();
+	sigset_t set, old;
+	irqstate_t flags;
+
+	if (sigsetsize != sizeof(sigset_t))
+		return -EINVAL;
+	if (!uset || copy_from_user(&set, uset, sizeof(set)))
+		return -EFAULT;
+
+	flags = spin_lock_irqsave(&thread->process->sigactions.lock);
+	old = thread->blocked;
+	thread->saved_blocked = old;
+	thread->restore_blocked = true;
+	thread->blocked = set & ~SIGBIT(SIGKILL) & ~SIGBIT(SIGSTOP);
+	spin_unlock_irqrestore(&thread->process->sigactions.lock, flags);
+
+	while (!thread_abort_pending(thread))
+		ktime_nanosleep(NS_PER_MS, NULL);
+
+	return -EINTR;
+}
+
+long sys_rt_sigtimedwait(const struct syscall_ctx *ctx)
+{
+	const sigset_t *uset = syscall_arg_ptr(ctx, 0);
+	siginfo_t *uinfo = syscall_arg_ptr(ctx, 1);
+	const struct __brk_timespec *utimeout = syscall_arg_ptr(ctx, 2);
+	size_t sigsetsize = syscall_arg_size(ctx, 3);
+	struct thread *thread = current_thread();
+	sigset_t set;
+	s64 deadline = 0;
+	bool timed = false;
+	irqstate_t flags;
+	int sig = 0;
+
+	if (sigsetsize != sizeof(sigset_t))
+		return -EINVAL;
+	if (!uset || copy_from_user(&set, uset, sizeof(set)))
+		return -EFAULT;
+	if (uinfo &&
+	    !user_range_ok((user_addr_t)(uintptr_t)uinfo, sizeof(*uinfo)))
+		return -EFAULT;
+
+	if (utimeout) {
+		struct __brk_timespec ts;
+
+		if (copy_from_user(&ts, utimeout, sizeof(ts)))
+			return -EFAULT;
+		if (ts.tv_sec < 0 || ts.tv_nsec < 0 ||
+		    ts.tv_nsec >= (__brk_long_t)NS_PER_SEC)
+			return -EINVAL;
+		deadline = (s64)ktime_get_mono_ns() + ktime_from_timespec(&ts);
+		timed = true;
+	}
+
+	for (;;) {
+		flags = spin_lock_irqsave(&thread->process->sigactions.lock);
+		for (sig = 1; sig < NSIG; sig++) {
+			if ((set & SIGBIT(sig)) &&
+			    (thread_pending_locked(thread) & SIGBIT(sig)))
+				break;
+		}
+		if (sig < NSIG) {
+			clear_pending_locked(thread, sig);
+			spin_unlock_irqrestore(
+				&thread->process->sigactions.lock, flags);
+			break;
+		}
+		if (thread_pending_locked(thread) & ~thread->blocked & ~set) {
+			spin_unlock_irqrestore(
+				&thread->process->sigactions.lock, flags);
+			return -EINTR;
+		}
+		if (timed && (s64)ktime_get_mono_ns() >= deadline) {
+			spin_unlock_irqrestore(
+				&thread->process->sigactions.lock, flags);
+			return -EAGAIN;
+		}
+		if (thread_abort_pending(thread)) {
+			spin_unlock_irqrestore(
+				&thread->process->sigactions.lock, flags);
+			return -EINTR;
+		}
+		spin_unlock_irqrestore(&thread->process->sigactions.lock,
+				       flags);
+		(void)ktime_nanosleep(NS_PER_MS, NULL);
+	}
+
+	if (uinfo) {
+		siginfo_t info = { 0 };
+
+		info.si_signo = sig;
+		info.si_code = SI_USER;
+		if (copy_to_user(uinfo, &info, sizeof(info)))
+			return -EFAULT;
+	}
+	return sig;
 }

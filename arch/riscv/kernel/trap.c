@@ -238,7 +238,6 @@ static void handle_exception(unsigned long code, struct trap_frame *frame,
 	switch (code) {
 	case EXCEPTION_ECALL_FROM_USER:
 		if (from_user) {
-			signal_deliver_pending(task);
 			arch_syscall_advance_pc(frame);
 			local_irq_enable();
 			syscall();
