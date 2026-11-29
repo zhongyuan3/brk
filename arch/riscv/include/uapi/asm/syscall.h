@@ -90,7 +90,13 @@
 #define __NR_POLL 80
 #define __NR_IOCTL 81
 #define __NR_RESTORE_CONTEXT 82
+#define __NR_MQ_OPEN 83
+#define __NR_MQ_UNLINK 84
+#define __NR_MQ_SEND 85
+#define __NR_MQ_RECEIVE 86
+#define __NR_MQ_GETATTR 87
+#define __NR_MQ_SETATTR 88
 
-#define __NR_SYSCALL_MAX __NR_RESTORE_CONTEXT
+#define __NR_SYSCALL_MAX __NR_MQ_SETATTR
 
 #endif

@@ -10,6 +10,7 @@
 #include <brk/irq.h>
 #include <brk/irqchip.h>
 #include <brk/mm.h>
+#include <brk/mqueue.h>
 #include <brk/net.h>
 #include <brk/of.h>
 #include <brk/pagecache.h>
@@ -53,6 +54,7 @@ void start_kernel(void)
 	dentry_cache_init();
 	file_cache_init();
 	inode_cache_init();
+	mqueue_init();
 	net_init();
 
 	/* Device tree was built in arch_init(). */

@@ -353,6 +353,37 @@
 /* void sys_restore_context(void) */
 #define SYS_RESTORE_CONTEXT __NR_RESTORE_CONTEXT
 
+/*
+ * int sys_mq_open(const char *name, int oflag, __brk_mode_t mode,
+ *                 const struct __brk_mq_attr *attr)
+ */
+#define SYS_MQ_OPEN __NR_MQ_OPEN
+
+/* int sys_mq_unlink(const char *name) */
+#define SYS_MQ_UNLINK __NR_MQ_UNLINK
+
+/*
+ * int sys_mq_send(int fd, const char *msg, __brk_size_t len,
+ *                 unsigned int prio, const struct __brk_timespec *timeout)
+ */
+#define SYS_MQ_SEND __NR_MQ_SEND
+
+/*
+ * __brk_ssize_t sys_mq_receive(int fd, char *msg, __brk_size_t len,
+ *                              unsigned int *prio,
+ *                              const struct __brk_timespec *timeout)
+ */
+#define SYS_MQ_RECEIVE __NR_MQ_RECEIVE
+
+/* int sys_mq_getattr(int fd, struct __brk_mq_attr *attr) */
+#define SYS_MQ_GETATTR __NR_MQ_GETATTR
+
+/*
+ * int sys_mq_setattr(int fd, const struct __brk_mq_attr *newattr,
+ *                    struct __brk_mq_attr *oldattr)
+ */
+#define SYS_MQ_SETATTR __NR_MQ_SETATTR
+
 /* Highest valid syscall number and the size of the dispatch table. */
 #define SYS_MAX __NR_SYSCALL_MAX
 #define SYS_COUNT (SYS_MAX + 1)

@@ -194,6 +194,23 @@ static const struct syscall_desc systable[] = {
 				  SYSCALL_ARG_PTR(0) | SYSCALL_ARG_PTR(2) |
 					  SYSCALL_ARG_PTR(3),
 				  SYSCALL_RESTARTABLE, sys_poll),
+	[SYS_MQ_OPEN] = SYSCALL_DESC("mq_open", 4,
+				     SYSCALL_ARG_PTR(0) | SYSCALL_ARG_PTR(3), 0,
+				     sys_mq_open),
+	[SYS_MQ_UNLINK] = SYSCALL_DESC("mq_unlink", 1, SYSCALL_ARG_PTR(0), 0,
+				       sys_mq_unlink),
+	[SYS_MQ_SEND] = SYSCALL_DESC("mq_send", 5,
+				     SYSCALL_ARG_PTR(1) | SYSCALL_ARG_PTR(4),
+				     SYSCALL_RESTARTABLE, sys_mq_send),
+	[SYS_MQ_RECEIVE] = SYSCALL_DESC(
+		"mq_receive", 5,
+		SYSCALL_ARG_PTR(1) | SYSCALL_ARG_PTR(3) | SYSCALL_ARG_PTR(4),
+		SYSCALL_RESTARTABLE, sys_mq_receive),
+	[SYS_MQ_GETATTR] = SYSCALL_DESC("mq_getattr", 2, SYSCALL_ARG_PTR(1), 0,
+					sys_mq_getattr),
+	[SYS_MQ_SETATTR] = SYSCALL_DESC("mq_setattr", 3,
+					SYSCALL_ARG_PTR(1) | SYSCALL_ARG_PTR(2),
+					0, sys_mq_setattr),
 };
 
 static_assert(SYS_COUNT == lengthof(systable),

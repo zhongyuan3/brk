@@ -114,4 +114,11 @@ long sys_dup_to(const struct syscall_ctx *ctx);
 long sys_get_pending(const struct syscall_ctx *ctx);
 long sys_wait_signal(const struct syscall_ctx *ctx);
 
+long sys_mq_open(const struct syscall_ctx *ctx);
+long sys_mq_unlink(const struct syscall_ctx *ctx);
+long sys_mq_send(const struct syscall_ctx *ctx);
+long sys_mq_receive(const struct syscall_ctx *ctx);
+long sys_mq_getattr(const struct syscall_ctx *ctx);
+long sys_mq_setattr(const struct syscall_ctx *ctx);
+
 #endif
