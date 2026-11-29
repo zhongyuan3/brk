@@ -35,6 +35,13 @@ void arch_setup_user_thread(struct trap_frame *frame,
 			    const struct trap_frame *parent, user_addr_t entry,
 			    user_addr_t stack, user_addr_t arg,
 			    user_addr_t tls);
+/*
+ * Clone child starts as a return from the parent's clone syscall: the trap
+ * frame is copied, a0 is cleared, and only sp/tp are replaced.
+ */
+void arch_setup_clone_thread(struct trap_frame *frame,
+			     const struct trap_frame *parent, user_addr_t stack,
+			     user_addr_t tls);
 
 bool arch_setup_signal_frame(struct thread *thread, int sig,
 			     user_addr_t handler);

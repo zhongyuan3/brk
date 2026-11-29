@@ -11,7 +11,7 @@
 #include <brk/spinlock_types.h>
 #include <brk/thread_types.h>
 #include <brk/types.h>
-#include <uapi/resource.h>
+#include <uapi/asm-generic/resource.h>
 #include <uapi/types.h>
 
 struct process_create_args {
@@ -32,9 +32,11 @@ struct process *process_create_idle(cpuid_t cpuid);
 void process_destroy(struct process *process);
 
 int process_fork(void);
+pid_t process_clone_user(unsigned long flags, user_addr_t newsp, int *ptid,
+			 user_addr_t tls, int *ctid);
 void process_exit_group(int status);
-pid_t process_wait(pid_t pid, int *status, int options,
-		   struct __brk_rusage *rus, kuid_t *uid);
+pid_t process_wait(pid_t pid, int *status, int options, struct rusage *rus,
+		   kuid_t *uid);
 
 pid_t process_get_pgid(pid_t pid);
 pid_t process_get_sid(pid_t pid);

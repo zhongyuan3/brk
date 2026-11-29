@@ -13,6 +13,8 @@
 #include <brk/uaccess.h>
 #include <brk/vmalloc.h>
 #include <uapi/errno.h>
+#include <uapi/linux/sched.h>
+#include <uapi/linux/wait.h>
 #include <uapi/proc.h>
 #include <uapi/resource.h>
 #include <uapi/time.h>
@@ -23,8 +25,10 @@ long sys_wait(const struct syscall_ctx *ctx)
 	pid_t id = syscall_arg_int(ctx, 1);
 	__brk_siginfo_t *infop = syscall_arg_ptr(ctx, 2);
 	int options = syscall_arg_int(ctx, 3);
+	struct rusage *urus = syscall_arg_ptr(ctx, 4);
 	kuid_t uid = 0;
 	int status = 0;
+	struct rusage ru;
 	pid_t pid;
 	int ret;
 
@@ -49,9 +53,12 @@ long sys_wait(const struct syscall_ctx *ctx)
 		return -EINVAL;
 	}
 
-	ret = process_wait(pid, &status, options, NULL, &uid);
+	ret = process_wait(pid, &status, options, urus ? &ru : NULL, &uid);
 	if (ret < 0)
 		return ret;
+
+	if (ret > 0 && urus && copy_to_user(urus, &ru, sizeof(ru)))
+		return -EFAULT;
 
 	if (infop) {
 		__brk_siginfo_t si = { 0 };
@@ -77,10 +84,99 @@ long sys_wait(const struct syscall_ctx *ctx)
 	return 0;
 }
 
+long sys_wait4(const struct syscall_ctx *ctx)
+{
+	pid_t pid = syscall_arg_int(ctx, 0);
+	int *ustatus = syscall_arg_ptr(ctx, 1);
+	int options = syscall_arg_int(ctx, 2);
+	struct rusage *urus = syscall_arg_ptr(ctx, 3);
+	int status = 0;
+	struct rusage ru;
+	pid_t ret;
+
+	if (pid < -1 || pid == 0)
+		return -EINVAL;
+	if (options & ~(WNOHANG | WUNTRACED | WCONTINUED | __WALL | __WCLONE |
+			__WNOTHREAD))
+		return -EINVAL;
+
+	ret = process_wait(pid, &status, options, urus ? &ru : NULL, NULL);
+	if (ret < 0)
+		return ret;
+	if (ret == 0)
+		return 0;
+
+	if (ustatus && copy_to_user(ustatus, &status, sizeof(status)))
+		return -EFAULT;
+	if (urus && copy_to_user(urus, &ru, sizeof(ru)))
+		return -EFAULT;
+	return ret;
+}
+
 long sys_fork(const struct syscall_ctx *ctx)
 {
 	(void)ctx;
 	return process_fork();
+}
+
+#define CLONE_SUPPORTED_FLAGS                                                \
+	(CLONE_VM | CLONE_FS | CLONE_FILES | CLONE_SIGHAND | CLONE_VFORK |   \
+	 CLONE_THREAD | CLONE_SYSVSEM | CLONE_SETTLS | CLONE_PARENT_SETTID | \
+	 CLONE_CHILD_CLEARTID | CLONE_DETACHED | CLONE_CHILD_SETTID)
+
+long sys_clone(const struct syscall_ctx *ctx)
+{
+	unsigned long flags = (unsigned long)syscall_arg_raw(ctx, 0);
+	user_addr_t newsp = syscall_arg_user(ctx, 1);
+	int *ptid = syscall_arg_ptr(ctx, 2);
+	user_addr_t tls = syscall_arg_user(ctx, 3);
+	int *ctid = syscall_arg_ptr(ctx, 4);
+	unsigned long clone_flags = flags & ~0xffUL;
+	int exit_signal = (int)(flags & 0xff);
+
+	if (clone_flags & ~CLONE_SUPPORTED_FLAGS)
+		return -EINVAL;
+	if (ptid && !user_range_ok((user_addr_t)(uintptr_t)ptid, sizeof(*ptid)))
+		return -EFAULT;
+	if (ctid && !user_range_ok((user_addr_t)(uintptr_t)ctid, sizeof(*ctid)))
+		return -EFAULT;
+
+	if (clone_flags & CLONE_THREAD) {
+		struct thread *thread;
+		int tid;
+
+		if (!(clone_flags & CLONE_VM) || !(clone_flags & CLONE_SIGHAND))
+			return -EINVAL;
+		if (exit_signal)
+			return -EINVAL;
+		if (!newsp)
+			return -EINVAL;
+
+		thread = thread_create_clone(
+			current_process(), newsp, tls,
+			(clone_flags & CLONE_SETTLS) != 0,
+			(clone_flags & CLONE_CHILD_CLEARTID) ? ctid : NULL);
+		if (IS_ERR(thread))
+			return PTR_ERR(thread);
+
+		tid = thread->tid;
+		if ((clone_flags & CLONE_PARENT_SETTID) && ptid &&
+		    copy_to_user(ptid, &tid, sizeof(tid)))
+			return -EFAULT;
+		if ((clone_flags & CLONE_CHILD_SETTID) && ctid &&
+		    copy_to_user(ctid, &tid, sizeof(tid)))
+			return -EFAULT;
+		return tid;
+	}
+
+	pid_t pid = process_clone_user(clone_flags, newsp, ptid, tls, ctid);
+
+	if (pid < 0)
+		return pid;
+	if ((clone_flags & CLONE_PARENT_SETTID) && ptid &&
+	    copy_to_user(ptid, &pid, sizeof(pid)))
+		return -EFAULT;
+	return pid;
 }
 
 long sys_exit(const struct syscall_ctx *ctx)
@@ -140,6 +236,65 @@ long sys_send_sig(const struct syscall_ctx *ctx)
 	int sig = syscall_arg_int(ctx, 1);
 
 	return signal_do_kill(pid, sig);
+}
+
+long sys_kill(const struct syscall_ctx *ctx)
+{
+	return sys_send_sig(ctx);
+}
+
+static struct thread *find_thread_by_tid(struct process *process, pid_t tid)
+{
+	struct thread *thread;
+
+	list_for_each_entry(thread, &process->threads, proc_threads) {
+		if (thread->tid == tid)
+			return thread;
+	}
+	return NULL;
+}
+
+long sys_tkill(const struct syscall_ctx *ctx)
+{
+	pid_t tid = syscall_arg_int(ctx, 0);
+	int sig = syscall_arg_int(ctx, 1);
+	struct process *process = current_process();
+	struct thread *thread;
+	irqstate_t flags;
+
+	if (sig < 0 || sig >= NSIG)
+		return -EINVAL;
+	flags = spin_lock_irqsave(&process->lock);
+	thread = find_thread_by_tid(process, tid);
+	spin_unlock_irqrestore(&process->lock, flags);
+	if (!thread)
+		return -ESRCH;
+	if (sig)
+		signal_send(thread, sig);
+	return 0;
+}
+
+long sys_tgkill(const struct syscall_ctx *ctx)
+{
+	pid_t tgid = syscall_arg_int(ctx, 0);
+	pid_t tid = syscall_arg_int(ctx, 1);
+	int sig = syscall_arg_int(ctx, 2);
+	struct process *process = current_process();
+	struct thread *thread;
+	irqstate_t flags;
+
+	if (tgid != process->pid)
+		return -ESRCH;
+	if (sig < 0 || sig >= NSIG)
+		return -EINVAL;
+	flags = spin_lock_irqsave(&process->lock);
+	thread = find_thread_by_tid(process, tid);
+	spin_unlock_irqrestore(&process->lock, flags);
+	if (!thread)
+		return -ESRCH;
+	if (sig)
+		signal_send(thread, sig);
+	return 0;
 }
 
 long sys_yield(const struct syscall_ctx *ctx)

@@ -18,6 +18,7 @@
 #include <brk/spinlock.h>
 #include <brk/string.h>
 #include <brk/thread.h>
+#include <brk/timeconst.h>
 #include <brk/trap.h>
 #include <brk/types.h>
 #include <brk/uaccess.h>
@@ -727,8 +728,8 @@ void thread_exit(int status)
 	panic("scheduling zombie\n");
 }
 
-pid_t process_wait(pid_t pid, int *status, int options,
-		   struct __brk_rusage *rus, kuid_t *uid)
+pid_t process_wait(pid_t pid, int *status, int options, struct rusage *rus,
+		   kuid_t *uid)
 {
 	struct process *child;
 	struct process *parent = current_process();
@@ -737,8 +738,6 @@ pid_t process_wait(pid_t pid, int *status, int options,
 	bool nohang = options & WNOHANG;
 	bool nowait = options & WNOWAIT;
 	pid_t retpid;
-
-	(void)rus;
 
 	flags = spin_lock_irqsave(&wait_lock);
 
@@ -769,6 +768,25 @@ again:
 			*uid = process_get_uid(child);
 		retpid = child->pid;
 		spin_unlock_irqrestore(&child->lock, cflags);
+
+		if (rus) {
+			u64 utime = process_get_user_time(child) +
+				    process_get_child_user_time(child);
+			u64 stime = process_get_system_time(child) +
+				    process_get_child_system_time(child);
+
+			memset(rus, 0, sizeof(*rus));
+			rus->ru_utime.tv_sec =
+				(__kernel_time_t)(utime / NS_PER_SEC);
+			rus->ru_utime.tv_usec =
+				(__kernel_suseconds_t)((utime % NS_PER_SEC) /
+						       NS_PER_US);
+			rus->ru_stime.tv_sec =
+				(__kernel_time_t)(stime / NS_PER_SEC);
+			rus->ru_stime.tv_usec =
+				(__kernel_suseconds_t)((stime % NS_PER_SEC) /
+						       NS_PER_US);
+		}
 
 		if (!nowait) {
 			process_add_child_system_time(
@@ -851,5 +869,6 @@ void sched_resume(void)
 
 		wake_up_all(&wake_parent->child_wait);
 		spin_unlock_irqrestore(&wait_lock, flags);
+		signal_send_process(wake_parent, SIGCHLD);
 	}
 }

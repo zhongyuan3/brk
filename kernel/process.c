@@ -1,5 +1,6 @@
 #include <arch/context.h>
 #include <arch/pgtable.h>
+#include <arch/trapframe.h>
 #include <brk/asm/cpu.h>
 #include <brk/assert.h>
 #include <brk/atomic.h>
@@ -38,6 +39,7 @@
 #include <stddef.h>
 #include <uapi/capability.h>
 #include <uapi/errno.h>
+#include <uapi/linux/sched.h>
 
 struct process *init_reaper;
 
@@ -284,6 +286,48 @@ struct thread *thread_create_user(struct process *process, user_addr_t stack,
 
 	arch_setup_user_thread(thread->frame, current->frame, entry, stack, arg,
 			       tls);
+	prepare_to_ret_to_user(thread->frame);
+
+	irqstate_t flags = spin_lock_irqsave(&process->lock);
+	bool dying = process->exited || process->group_exiting;
+	spin_unlock_irqrestore(&process->lock, flags);
+	if (dying) {
+		thread_destroy(thread);
+		return ERR_PTR(-EINVAL);
+	}
+
+	thread_start(thread);
+	return thread;
+}
+
+struct thread *thread_create_clone(struct process *process, user_addr_t stack,
+				   user_addr_t tls, bool set_tls,
+				   int *clear_tid)
+{
+	struct thread *thread;
+	struct thread *current = current_thread();
+	u64 blocked;
+
+	if (!process || process != current->process)
+		return ERR_PTR(-EINVAL);
+	if (!stack)
+		return ERR_PTR(-EINVAL);
+
+	thread = thread_create_in(process, ret_from_fork, false);
+	if (IS_ERR(thread))
+		return thread;
+
+	thread->newly_forked = true;
+	thread->clear_tid = clear_tid;
+
+	irqstate_t sflags = spin_lock_irqsave(&process->sigactions.lock);
+
+	blocked = current->blocked;
+	spin_unlock_irqrestore(&process->sigactions.lock, sflags);
+	signal_thread_init(process, thread, blocked);
+
+	arch_setup_clone_thread(thread->frame, current->frame, stack,
+				set_tls ? tls : current->frame->tp);
 	prepare_to_ret_to_user(thread->frame);
 
 	irqstate_t flags = spin_lock_irqsave(&process->lock);
@@ -1008,6 +1052,70 @@ int process_fork(void)
 
 	sched_enqueue(child->leader);
 
+	return cpid;
+
+failed:
+	process_destroy(child);
+	return err;
+}
+
+pid_t process_clone_user(unsigned long flags, user_addr_t newsp, int *ptid,
+			 user_addr_t tls, int *ctid)
+{
+	int err;
+	pid_t cpid;
+	struct process *child;
+	struct process *parent = current_process();
+	struct thread *current = current_thread();
+	bool set_tls = (flags & CLONE_SETTLS) != 0;
+
+	(void)ptid;
+
+	child = process_create(&(struct process_create_args){
+		.fn = ret_from_fork,
+		.parent = parent,
+		.pgid = parent->pgid,
+		.sid = parent->sid,
+		.name = parent->name,
+	});
+	if (IS_ERR(child))
+		return PTR_ERR(child);
+
+	mutex_lock(&parent->mm->lock);
+	err = uvm_space_copy(child->mm, parent->mm);
+	mutex_unlock(&parent->mm->lock);
+	if (err)
+		goto failed;
+
+	irqstate_t cred_flags = spin_lock_irqsave(&parent->cred_lock);
+
+	child->cred = parent->cred;
+	spin_unlock_irqrestore(&parent->cred_lock, cred_flags);
+	memcpy(child->rlim, parent->rlim, sizeof(child->rlim));
+
+	fdtable_copy(&child->fdtable, &parent->fdtable);
+	fsinfo_copy(&child->fsinfo, &parent->fsinfo);
+	signal_copy(child, child->leader, parent, current);
+
+	arch_frame_copy(child->leader->frame, current->frame);
+	if (newsp || set_tls)
+		arch_setup_clone_thread(child->leader->frame, current->frame,
+					newsp ? newsp : current->frame->sp,
+					set_tls ? tls : current->frame->tp);
+	else
+		arch_frame_set_ret(child->leader->frame, 0);
+
+	if ((flags & CLONE_CHILD_CLEARTID) && ctid)
+		child->leader->clear_tid = ctid;
+
+	cpid = child->pid;
+	child->leader->newly_forked = true;
+
+	irqstate_t tflags = spin_lock_irqsave(&child->leader->lock);
+	child->leader->state = THREAD_STATE_RUNNING;
+	spin_unlock_irqrestore(&child->leader->lock, tflags);
+
+	sched_enqueue(child->leader);
 	return cpid;
 
 failed:

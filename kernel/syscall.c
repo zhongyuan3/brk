@@ -84,12 +84,20 @@ static const struct syscall_desc systable[__NR_syscalls] = {
 	[__NR_madvise] = SYSCALL_DESC("madvise", 3, 0, 0, sys_madvise),
 	[__NR_msync] = SYSCALL_DESC("msync", 3, 0, 0, sys_msync),
 
+	[__NR_clone] = SYSCALL_DESC("clone", 5, 0, 0, sys_clone),
 	[__NR_execve] = SYSCALL_DESC("execve", 3, 0, 0, sys_exec),
+	[__NR_wait4] =
+		SYSCALL_DESC("wait4", 4, 0, SYSCALL_RESTARTABLE, sys_wait4),
+	[__NR_waitid] =
+		SYSCALL_DESC("waitid", 5, 0, SYSCALL_RESTARTABLE, sys_wait),
 	[__NR_exit] = SYSCALL_DESC("exit", 1, 0, 0, sys_exit),
 	[__NR_exit_group] = SYSCALL_DESC("exit_group", 1, 0, 0, sys_exit_all),
 
 	[__NR_futex] =
 		SYSCALL_DESC("futex", 6, 0, SYSCALL_RESTARTABLE, sys_futex),
+	[__NR_kill] = SYSCALL_DESC("kill", 2, 0, 0, sys_kill),
+	[__NR_tkill] = SYSCALL_DESC("tkill", 2, 0, 0, sys_tkill),
+	[__NR_tgkill] = SYSCALL_DESC("tgkill", 3, 0, 0, sys_tgkill),
 	[__NR_sched_yield] = SYSCALL_DESC("sched_yield", 0, 0, 0, sys_yield),
 	[__NR_sched_getaffinity] = SYSCALL_DESC("sched_getaffinity", 3, 0, 0,
 						sys_sched_getaffinity),

@@ -70,6 +70,16 @@ void arch_setup_user_thread(struct trap_frame *frame,
 	frame->tp = tls ? tls : parent->tp;
 }
 
+void arch_setup_clone_thread(struct trap_frame *frame,
+			     const struct trap_frame *parent, user_addr_t stack,
+			     user_addr_t tls)
+{
+	memcpy(frame, parent, sizeof(*frame));
+	frame->sp = stack;
+	frame->tp = tls;
+	frame->a0 = 0;
+}
+
 bool arch_setup_signal_frame(struct thread *thread, int sig,
 			     user_addr_t handler)
 {
