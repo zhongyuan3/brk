@@ -1,16 +1,20 @@
 #include <brk/error.h>
 #include <brk/fdtable.h>
 #include <brk/fs.h>
+#include <brk/kmalloc.h>
 #include <brk/min_max.h>
 #include <brk/socket.h>
 #include <brk/spinlock.h>
+#include <brk/string.h>
 #include <brk/syscall.h>
 #include <brk/task.h>
 #include <brk/types.h>
 #include <brk/uaccess.h>
 #include <uapi/errno.h>
 #include <uapi/fcntl.h>
+#include <uapi/linux/socket.h>
 #include <uapi/socket.h>
+#include <uapi/uio.h>
 
 static int socket_from_fd(int fd, struct file **filep, struct socket **sockp)
 {
@@ -480,4 +484,218 @@ long sys_get_sockopt(const struct syscall_ctx *ctx)
 		err = -EFAULT;
 	file_put(file);
 	return err;
+}
+
+long sys_sendmsg(const struct syscall_ctx *ctx)
+{
+	int fd = syscall_arg_int(ctx, 0);
+	const struct msghdr *umsg = syscall_arg_ptr(ctx, 1);
+	int flags = syscall_arg_int(ctx, 2);
+	struct msghdr msg;
+	struct iovec *iov = NULL;
+	void *buf = NULL;
+	struct __brk_sockaddr_in sa;
+	const struct __brk_sockaddr *addr = NULL;
+	int addrlen = 0;
+	size_t total = 0;
+	struct file *file;
+	struct socket *sock;
+	int err;
+
+	if (!umsg || copy_from_user(&msg, umsg, sizeof(msg)))
+		return -EFAULT;
+	if (msg.msg_iovlen > IOV_MAX)
+		return -EMSGSIZE;
+	if (msg.msg_iovlen && !msg.msg_iov)
+		return -EFAULT;
+	if (msg.msg_name && msg.msg_namelen &&
+	    !user_range_ok((user_addr_t)(uintptr_t)msg.msg_name,
+			   msg.msg_namelen))
+		return -EFAULT;
+
+	if (msg.msg_iovlen) {
+		size_t iov_bytes = msg.msg_iovlen * sizeof(*iov);
+
+		iov = kmalloc(iov_bytes);
+		if (!iov)
+			return -ENOMEM;
+		if (copy_from_user(iov, msg.msg_iov, iov_bytes)) {
+			kfree(iov);
+			return -EFAULT;
+		}
+		for (size_t i = 0; i < msg.msg_iovlen; i++) {
+			if (iov[i].iov_len > SIZE_MAX - total) {
+				kfree(iov);
+				return -EMSGSIZE;
+			}
+			if (iov[i].iov_len &&
+			    !user_range_ok(
+				    (user_addr_t)(uintptr_t)iov[i].iov_base,
+				    iov[i].iov_len)) {
+				kfree(iov);
+				return -EFAULT;
+			}
+			total += iov[i].iov_len;
+		}
+	}
+
+	if (total) {
+		buf = kmalloc(total);
+		if (!buf) {
+			kfree(iov);
+			return -ENOMEM;
+		}
+		size_t off = 0;
+
+		for (size_t i = 0; i < msg.msg_iovlen; i++) {
+			if (!iov[i].iov_len)
+				continue;
+			if (copy_from_user((u8 *)buf + off, iov[i].iov_base,
+					   iov[i].iov_len)) {
+				kfree(buf);
+				kfree(iov);
+				return -EFAULT;
+			}
+			off += iov[i].iov_len;
+		}
+	}
+
+	if (msg.msg_name && msg.msg_namelen) {
+		if (msg.msg_namelen < sizeof(sa)) {
+			err = -EINVAL;
+			goto out;
+		}
+		if (copy_from_user(&sa, msg.msg_name, sizeof(sa))) {
+			err = -EFAULT;
+			goto out;
+		}
+		addr = (const struct __brk_sockaddr *)&sa;
+		addrlen = sizeof(sa);
+	}
+
+	err = socket_from_fd(fd, &file, &sock);
+	if (err)
+		goto out;
+
+	err = sock->ops->sendmsg(sock, buf, total, addr, addrlen, flags);
+	file_put(file);
+out:
+	kfree(buf);
+	kfree(iov);
+	return err;
+}
+
+long sys_recvmsg(const struct syscall_ctx *ctx)
+{
+	int fd = syscall_arg_int(ctx, 0);
+	struct msghdr *umsg = syscall_arg_ptr(ctx, 1);
+	int flags = syscall_arg_int(ctx, 2);
+	struct msghdr msg;
+	struct iovec *iov = NULL;
+	void *buf = NULL;
+	struct __brk_sockaddr_in sa;
+	int salen = sizeof(sa);
+	size_t total = 0;
+	struct file *file;
+	struct socket *sock;
+	int err;
+
+	if (!umsg || copy_from_user(&msg, umsg, sizeof(msg)))
+		return -EFAULT;
+	if (msg.msg_iovlen > IOV_MAX)
+		return -EMSGSIZE;
+	if (msg.msg_iovlen && !msg.msg_iov)
+		return -EFAULT;
+	if (msg.msg_name && msg.msg_namelen &&
+	    !user_range_ok((user_addr_t)(uintptr_t)msg.msg_name,
+			   msg.msg_namelen))
+		return -EFAULT;
+
+	if (msg.msg_iovlen) {
+		size_t iov_bytes = msg.msg_iovlen * sizeof(*iov);
+
+		iov = kmalloc(iov_bytes);
+		if (!iov)
+			return -ENOMEM;
+		if (copy_from_user(iov, msg.msg_iov, iov_bytes)) {
+			kfree(iov);
+			return -EFAULT;
+		}
+		for (size_t i = 0; i < msg.msg_iovlen; i++) {
+			if (iov[i].iov_len > SIZE_MAX - total) {
+				kfree(iov);
+				return -EMSGSIZE;
+			}
+			if (iov[i].iov_len &&
+			    !user_range_ok(
+				    (user_addr_t)(uintptr_t)iov[i].iov_base,
+				    iov[i].iov_len)) {
+				kfree(iov);
+				return -EFAULT;
+			}
+			total += iov[i].iov_len;
+		}
+	}
+
+	if (total) {
+		buf = kmalloc(total);
+		if (!buf) {
+			kfree(iov);
+			return -ENOMEM;
+		}
+	}
+
+	err = socket_from_fd(fd, &file, &sock);
+	if (err)
+		goto out;
+
+	err = sock->ops->recvmsg(sock, buf, total,
+				 msg.msg_name ? (struct __brk_sockaddr *)&sa :
+						NULL,
+				 msg.msg_name ? &salen : NULL, flags);
+	file_put(file);
+	if (err < 0)
+		goto out;
+
+	size_t copied = (size_t)err;
+	size_t off = 0;
+
+	for (size_t i = 0; i < msg.msg_iovlen && off < copied; i++) {
+		size_t n = min(iov[i].iov_len, copied - off);
+
+		if (n && copy_to_user(iov[i].iov_base, (u8 *)buf + off, n)) {
+			err = -EFAULT;
+			goto out;
+		}
+		off += n;
+	}
+
+	if (msg.msg_name) {
+		size_t n = min((size_t)msg.msg_namelen, (size_t)salen);
+
+		if (n && copy_to_user(msg.msg_name, &sa, n)) {
+			err = -EFAULT;
+			goto out;
+		}
+		msg.msg_namelen = (__kernel_socklen_t)salen;
+	}
+	msg.msg_controllen = 0;
+	msg.msg_flags = 0;
+	if (copy_to_user(umsg, &msg, sizeof(msg)))
+		err = -EFAULT;
+out:
+	kfree(buf);
+	kfree(iov);
+	return err;
+}
+
+long sys_accept3(const struct syscall_ctx *ctx)
+{
+	return (long)sys_accept_common(ctx, 0);
+}
+
+long sys_socketpair(const struct syscall_ctx *ctx)
+{
+	(void)ctx;
+	return -EOPNOTSUPP;
 }

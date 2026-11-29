@@ -70,15 +70,6 @@ static_assert(sizeof(struct __brk_rusage) == 144,
 static_assert(sizeof(struct __brk_sigaction) == 24,
 	      "struct __brk_sigaction ABI changed");
 
-static_assert(sizeof(struct __brk_termios) == 60,
-	      "struct __brk_termios ABI changed");
-static_assert(offsetof(struct __brk_termios, c_cc) == 17,
-	      "struct __brk_termios ABI changed");
-static_assert(offsetof(struct __brk_termios, c_ispeed) == 52,
-	      "struct __brk_termios ABI changed");
-static_assert(offsetof(struct __brk_termios, c_ospeed) == 56,
-	      "struct __brk_termios ABI changed");
-
 static_assert(sizeof(ino_t) == 8, "ino_t is not 64-bit");
 static_assert(sizeof(struct __brk_dirent) == 16,
 	      "struct __brk_dirent ABI changed");
@@ -124,5 +115,3 @@ static_assert(sizeof(struct __brk_sockaddr_in) == 16,
 	      "struct __brk_sockaddr_in ABI changed");
 static_assert(sizeof(struct __brk_pollfd) == 8,
 	      "struct __brk_pollfd ABI changed");
-static_assert(sizeof(struct __brk_termios) == 60,
-	      "struct __brk_termios ABI changed");

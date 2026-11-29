@@ -133,6 +133,10 @@ long sys_bind(const struct syscall_ctx *ctx);
 long sys_connect(const struct syscall_ctx *ctx);
 long sys_listen(const struct syscall_ctx *ctx);
 long sys_accept(const struct syscall_ctx *ctx);
+long sys_accept3(const struct syscall_ctx *ctx);
+long sys_sendmsg(const struct syscall_ctx *ctx);
+long sys_recvmsg(const struct syscall_ctx *ctx);
+long sys_socketpair(const struct syscall_ctx *ctx);
 long sys_send_sock(const struct syscall_ctx *ctx);
 long sys_recv_sock(const struct syscall_ctx *ctx);
 long sys_shutdown(const struct syscall_ctx *ctx);
@@ -142,6 +146,7 @@ long sys_set_sockopt(const struct syscall_ctx *ctx);
 long sys_get_sockopt(const struct syscall_ctx *ctx);
 
 long sys_poll(const struct syscall_ctx *ctx);
+long sys_pselect6(const struct syscall_ctx *ctx);
 
 long sys_get_clk(const struct syscall_ctx *ctx);
 long sys_clock_getres(const struct syscall_ctx *ctx);

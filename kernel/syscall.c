@@ -113,6 +113,10 @@ static const struct syscall_desc systable[__NR_syscalls] = {
 	[__NR_tkill] = SYSCALL_DESC("tkill", 2, 0, 0, sys_tkill),
 	[__NR_tgkill] = SYSCALL_DESC("tgkill", 3, 0, 0, sys_tgkill),
 	[__NR_sched_yield] = SYSCALL_DESC("sched_yield", 0, 0, 0, sys_yield),
+	[__NR_ppoll] =
+		SYSCALL_DESC("ppoll", 5, 0, SYSCALL_RESTARTABLE, sys_poll),
+	[__NR_pselect6] = SYSCALL_DESC("pselect6", 6, 0, SYSCALL_RESTARTABLE,
+				       sys_pselect6),
 	[__NR_sched_getaffinity] = SYSCALL_DESC("sched_getaffinity", 3, 0, 0,
 						sys_sched_getaffinity),
 
@@ -157,16 +161,23 @@ static const struct syscall_desc systable[__NR_syscalls] = {
 	[__NR_getrusage] = SYSCALL_DESC("getrusage", 2, 0, 0, sys_getrusage),
 
 	[__NR_socket] = SYSCALL_DESC("socket", 3, 0, 0, sys_create_sock),
+	[__NR_socketpair] = SYSCALL_DESC("socketpair", 4, 0, 0, sys_socketpair),
 	[__NR_bind] = SYSCALL_DESC("bind", 3, 0, 0, sys_bind),
 	[__NR_connect] =
 		SYSCALL_DESC("connect", 3, 0, SYSCALL_RESTARTABLE, sys_connect),
 	[__NR_listen] = SYSCALL_DESC("listen", 2, 0, 0, sys_listen),
+	[__NR_accept] =
+		SYSCALL_DESC("accept", 3, 0, SYSCALL_RESTARTABLE, sys_accept3),
 	[__NR_accept4] =
 		SYSCALL_DESC("accept4", 4, 0, SYSCALL_RESTARTABLE, sys_accept),
 	[__NR_sendto] = SYSCALL_DESC("sendto", 6, 0, SYSCALL_RESTARTABLE,
 				     sys_send_sock),
 	[__NR_recvfrom] = SYSCALL_DESC("recvfrom", 6, 0, SYSCALL_RESTARTABLE,
 				       sys_recv_sock),
+	[__NR_sendmsg] =
+		SYSCALL_DESC("sendmsg", 3, 0, SYSCALL_RESTARTABLE, sys_sendmsg),
+	[__NR_recvmsg] =
+		SYSCALL_DESC("recvmsg", 3, 0, SYSCALL_RESTARTABLE, sys_recvmsg),
 	[__NR_shutdown] = SYSCALL_DESC("shutdown", 2, 0, 0, sys_shutdown),
 	[__NR_getsockname] =
 		SYSCALL_DESC("getsockname", 3, 0, 0, sys_get_sockaddr),

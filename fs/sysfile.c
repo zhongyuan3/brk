@@ -27,6 +27,7 @@
 #include <brk/types.h>
 #include <brk/uaccess.h>
 #include <stdalign.h>
+#include <uapi/asm-generic/ioctls.h>
 #include <uapi/asm-generic/statfs.h>
 #include <uapi/dirent.h>
 #include <uapi/errno.h>
@@ -907,6 +908,36 @@ long sys_ioctl(const struct syscall_ctx *ctx)
 
 	unsigned int cmd = (unsigned int)syscall_arg_raw(ctx, 1);
 	unsigned long arg = (unsigned long)syscall_arg_raw(ctx, 2);
+
+	if (cmd == FIONBIO) {
+		int on;
+
+		if (copy_from_user(&on, (const void *)arg, sizeof(on))) {
+			file_put(fp);
+			return -EFAULT;
+		}
+		if (on)
+			fp->f_flags |= O_NONBLOCK;
+		else
+			fp->f_flags &= ~O_NONBLOCK;
+		if (fp->ops->setfl && fp->ops->setfl(fp, fp->f_flags)) {
+			file_put(fp);
+			return -EINVAL;
+		}
+		file_put(fp);
+		return 0;
+	}
+	if (cmd == FIOCLEX) {
+		file_put(fp);
+		return fdtable_set_cloexec(&current_process()->fdtable, fd,
+					   true);
+	}
+	if (cmd == FIONCLEX) {
+		file_put(fp);
+		return fdtable_set_cloexec(&current_process()->fdtable, fd,
+					   false);
+	}
+
 	long ret = file_ioctl(fp, cmd, arg);
 	file_put(fp);
 	return (u64)(long)ret;

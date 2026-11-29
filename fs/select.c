@@ -134,12 +134,15 @@ long sys_poll(const struct syscall_ctx *ctx)
 	unsigned long nfds = (unsigned long)syscall_arg_raw(ctx, 1);
 	const struct __brk_timespec *utimeout = syscall_arg_ptr(ctx, 2);
 	const sigset_t *usigmask = syscall_arg_ptr(ctx, 3);
+	size_t sigsetsize = syscall_arg_size(ctx, 4);
 	struct __brk_timespec ts;
 	sigset_t oldmask;
 	int timeout_ms = -1;
 	int applied;
 	int ret;
 
+	if (sigsetsize != sizeof(sigset_t))
+		return -EINVAL;
 	if (utimeout) {
 		if (copy_from_user(&ts, utimeout, sizeof(ts)))
 			return -EFAULT;
@@ -157,5 +160,122 @@ long sys_poll(const struct syscall_ctx *ctx)
 	if (applied > 0)
 		signal_do_sigprocmask(current_thread(), SIG_SETMASK, &oldmask,
 				      NULL);
+	return ret;
+}
+
+#define FD_SET_WORDS 16 /* 1024 bits, the Linux userspace fd_set size */
+
+long sys_pselect6(const struct syscall_ctx *ctx)
+{
+	unsigned long nfds = (unsigned long)syscall_arg_raw(ctx, 0);
+	unsigned long *ur = syscall_arg_ptr(ctx, 1);
+	unsigned long *uw = syscall_arg_ptr(ctx, 2);
+	unsigned long *ue = syscall_arg_ptr(ctx, 3);
+	const struct __brk_timespec *utimeout = syscall_arg_ptr(ctx, 4);
+	const void *usigmask = syscall_arg_ptr(ctx, 5);
+	struct {
+		const sigset_t *ss;
+		size_t ss_len;
+	} sm;
+	unsigned long rbits[FD_SET_WORDS] = { 0 };
+	unsigned long wbits[FD_SET_WORDS] = { 0 };
+	unsigned long ebits[FD_SET_WORDS] = { 0 };
+	unsigned long rout[FD_SET_WORDS] = { 0 };
+	unsigned long wout[FD_SET_WORDS] = { 0 };
+	unsigned long eout[FD_SET_WORDS] = { 0 };
+	struct __brk_pollfd *fds = NULL;
+	struct __brk_timespec ts;
+	sigset_t oldmask;
+	size_t bytes;
+	int timeout_ms = -1;
+	int applied = 0;
+	int ret;
+
+	if (nfds > FD_SET_WORDS * 64)
+		return -EINVAL;
+	bytes = ((nfds + 63) / 64) * sizeof(unsigned long);
+	if (bytes) {
+		if (ur && copy_from_user(rbits, ur, bytes))
+			goto efault;
+		if (uw && copy_from_user(wbits, uw, bytes))
+			goto efault;
+		if (ue && copy_from_user(ebits, ue, bytes))
+			goto efault;
+	}
+
+	if (utimeout) {
+		if (copy_from_user(&ts, utimeout, sizeof(ts)))
+			goto efault;
+		ret = timespec_to_ms(&ts, &timeout_ms);
+		if (ret)
+			return ret;
+	}
+
+	if (usigmask) {
+		if (copy_from_user(&sm, usigmask, sizeof(sm)))
+			goto efault;
+		if (sm.ss_len != sizeof(sigset_t))
+			return -EINVAL;
+		applied = apply_sigmask(sm.ss, &oldmask);
+		if (applied < 0)
+			return applied;
+	}
+
+	if (nfds) {
+		fds = kcalloc(nfds, sizeof(*fds));
+		if (!fds) {
+			ret = -ENOMEM;
+			goto out_restore;
+		}
+		for (unsigned long i = 0; i < nfds; i++) {
+			unsigned long bit = 1UL << (i % 64);
+			unsigned long word = i / 64;
+			short events = 0;
+
+			if (rbits[word] & bit)
+				events |= POLLIN;
+			if (wbits[word] & bit)
+				events |= POLLOUT;
+			if (ebits[word] & bit)
+				events |= POLLPRI;
+			fds[i].fd = events ? (int)i : -1;
+			fds[i].events = events;
+		}
+	}
+
+	ret = do_poll(fds, (unsigned int)nfds, timeout_ms);
+	if (ret < 0)
+		goto out_restore;
+
+	for (unsigned long i = 0; i < nfds; i++) {
+		unsigned long bit = 1UL << (i % 64);
+		unsigned long word = i / 64;
+		short rev = fds[i].revents;
+
+		if (rev & (POLLIN | POLLHUP | POLLERR))
+			rout[word] |= bit;
+		if (rev & (POLLOUT | POLLHUP | POLLERR))
+			wout[word] |= bit;
+		if (rev & POLLPRI)
+			eout[word] |= bit;
+	}
+
+	if (bytes) {
+		if (ur && copy_to_user(ur, rout, bytes))
+			goto efault;
+		if (uw && copy_to_user(uw, wout, bytes))
+			goto efault;
+		if (ue && copy_to_user(ue, eout, bytes))
+			goto efault;
+	}
+	goto out_restore;
+
+efault:
+	ret = -EFAULT;
+out_restore:
+	if (applied > 0)
+		signal_do_sigprocmask(current_thread(), SIG_SETMASK, &oldmask,
+				      NULL);
+	kfree(fds);
 	return ret;
 }

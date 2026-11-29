@@ -8,8 +8,9 @@
 #include <brk/wait_types.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <uapi/asm-generic/ioctls.h>
+#include <uapi/asm-generic/termbits.h>
 #include <uapi/ioctl.h>
-#include <uapi/termios.h>
 #include <uapi/types.h>
 
 #define TTY_RX_BUF_SIZE 1024
@@ -53,7 +54,7 @@ struct tty_port {
 	pid_t sid;
 
 	unsigned int open_count;
-	struct __brk_termios termios;
+	struct termios termios;
 	bool dead;
 };
 
@@ -107,7 +108,7 @@ struct tty {
 
 extern const struct tty_ldisc_ops n_tty_ldisc_ops;
 
-void tty_termios_defaults(struct __brk_termios *termios);
+void tty_termios_defaults(struct termios *termios);
 
 struct tty *tty_alloc(void);
 void tty_free(struct tty *tty);
