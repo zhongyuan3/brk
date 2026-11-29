@@ -98,6 +98,10 @@ static const struct syscall_desc systable[__NR_syscalls] = {
 	[__NR_msync] = SYSCALL_DESC("msync", 3, 0, 0, sys_msync),
 
 	[__NR_clone] = SYSCALL_DESC("clone", 5, 0, 0, sys_clone),
+	[__NR_setpgid] = SYSCALL_DESC("setpgid", 2, 0, 0, sys_set_pgid),
+	[__NR_getpgid] = SYSCALL_DESC("getpgid", 1, 0, 0, sys_get_pgid),
+	[__NR_getsid] = SYSCALL_DESC("getsid", 1, 0, 0, sys_get_sid),
+	[__NR_setsid] = SYSCALL_DESC("setsid", 0, 0, 0, sys_set_sid),
 	[__NR_rt_sigaction] =
 		SYSCALL_DESC("rt_sigaction", 4, 0, 0, sys_rt_sigaction),
 	[__NR_rt_sigprocmask] =
