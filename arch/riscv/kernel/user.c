@@ -74,6 +74,11 @@ void arch_frame_set_kernel_tp(struct trap_frame *frame, unsigned long value)
 	frame->kernel_tp = value;
 }
 
+void arch_frame_set_user_tp(struct trap_frame *frame, unsigned long value)
+{
+	frame->tp = value;
+}
+
 void arch_setup_user_entry(struct trap_frame *frame, user_addr_t pc,
 			   user_addr_t sp, int argc, user_addr_t argv,
 			   user_addr_t envp)

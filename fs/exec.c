@@ -24,6 +24,7 @@
 #include <brk/trap.h>
 #include <brk/types.h>
 #include <brk/vmalloc.h>
+#include <uapi/asm-generic/mman-common.h>
 #include <uapi/asm/hwcap.h>
 #include <uapi/capability.h>
 #include <uapi/elf.h>
@@ -31,6 +32,7 @@
 #include <uapi/fcntl.h>
 #include <uapi/limits.h>
 #include <uapi/linux/auxvec.h>
+#include <uapi/linux/mman.h>
 #include <uapi/stat.h>
 
 struct exec_args {
@@ -627,6 +629,92 @@ static int map_stack(struct uvm_space *mm, bool want_x)
 }
 
 /*
+ * Allocate and populate the initial thread-local storage block.  The
+ * static TLS template lives in the executable's PT_TLS segment; the
+ * block is private to the thread and TP points at its first byte.
+ */
+static int exec_load_tls(struct uvm_space *mm, const struct __brk_elf_phdr *ph,
+			 struct file *f, user_addr_t *tp_out)
+{
+	struct uvm_region *vma;
+	user_addr_t addr = 0;
+	user_addr_t off;
+	size_t size;
+	size_t i;
+	int err;
+
+	if (!ph) {
+		*tp_out = 0;
+		return 0;
+	}
+	if (ph->p_filesz > ph->p_memsz || ph->p_offset > (u64)f->inode->size ||
+	    ph->p_filesz > (u64)f->inode->size - ph->p_offset ||
+	    ph->p_memsz > USER_SPACE_SIZE_MAX)
+		return -ENOEXEC;
+	if (ph->p_align && (ph->p_align & (ph->p_align - 1)))
+		return -ENOEXEC;
+	if (ph->p_align > PAGE_SIZE)
+		return -ENOEXEC;
+	size = align_up((size_t)(ph->p_memsz ? ph->p_memsz : 1), PAGE_SIZE);
+	err = uvm_mmap_anon(mm, 0, size, PROT_READ | PROT_WRITE,
+			    MAP_PRIVATE | MAP_ANONYMOUS, -1, 0, &addr);
+	if (err)
+		return err;
+	err = uvm_prefault_user_range(mm, addr, size, true);
+	if (err)
+		return err;
+	{
+		struct uvm_region *r;
+		struct uvm_region *found = NULL;
+
+		list_for_each_entry(r, &mm->seg, list) {
+			if (addr >= r->addr && addr < r->addr + r->size) {
+				found = r;
+				break;
+			}
+		}
+		vma = found;
+	}
+	if (!vma || !vma->pages || vma->nr_pages < size / PAGE_SIZE)
+		return -ENOEXEC;
+	/*
+	 * The pages were faulted in by uvm_prefault_user_range(); copy the
+	 * template through the kernel direct map and leave the rest zero.
+	 */
+	for (i = 0; i < size; i += PAGE_SIZE) {
+		struct page *pg = vma->pages[i / PAGE_SIZE];
+		void *va = (void *)page_to_virt(pg);
+		size_t chunk = size - i;
+
+		if (chunk > PAGE_SIZE)
+			chunk = PAGE_SIZE;
+		memset(va, 0, chunk);
+	}
+	off = 0;
+	while (off < ph->p_filesz) {
+		size_t chunk = (size_t)(ph->p_filesz - off);
+		struct page *pg;
+		void *va;
+		size_t page_off;
+
+		if (chunk > PAGE_SIZE)
+			chunk = PAGE_SIZE;
+		pg = vma->pages[off / PAGE_SIZE];
+		page_off = (size_t)(off & (PAGE_SIZE - 1));
+		if (page_off + chunk > PAGE_SIZE)
+			chunk = PAGE_SIZE - page_off;
+		va = (void *)page_to_virt(pg);
+		err = exec_read_exact(f, ph->p_offset + off,
+				      (char *)va + page_off, chunk);
+		if (err)
+			return err;
+		off += chunk;
+	}
+	*tp_out = addr;
+	return 0;
+}
+
+/*
  * Validate and map one whole ELF image into @mm: classification,
  * bounds/overlap checks, random PIE base, entry check and kernel
  * base relocations.  @is_interp marks the interpreter (no nested
@@ -637,6 +725,7 @@ struct image_layout {
 	user_addr_t base;
 	user_addr_t entry;
 	user_addr_t phdr_vaddr;
+	const struct __brk_elf_phdr *tls;
 	bool stack_x;
 };
 
@@ -649,6 +738,7 @@ static int elf_load_image(struct uvm_space *mm, struct file *f,
 	const struct __brk_elf_phdr *loads[EXEC_MAX_PHNUM];
 	const struct __brk_elf_phdr *phdr_seg = NULL;
 	const struct __brk_elf_phdr *dyn_seg = NULL;
+	const struct __brk_elf_phdr *tls_seg = NULL;
 	bool stack_x = false;
 	loff_t file_size = f->inode->size;
 	u16 phnum = hdr->e_phnum;
@@ -699,9 +789,8 @@ static int elf_load_image(struct uvm_space *mm, struct file *f,
 			}
 			break;
 		case PT_TLS:
-			/* thread-local storage is not implemented */
-			err = -ENOEXEC;
-			goto err;
+			tls_seg = ph;
+			break;
 		default:
 			/* PT_NOTE and friends are informational */
 			break;
@@ -797,6 +886,7 @@ static int elf_load_image(struct uvm_space *mm, struct file *f,
 	out->base = pie_base;
 	out->entry = entry;
 	out->phdr_vaddr = phdr_vaddr;
+	out->tls = tls_seg;
 	out->stack_x = stack_x;
 	return 0;
 
@@ -871,6 +961,9 @@ static int __do_execve(const char *path, struct exec_args *args)
 	struct __brk_elf_hdr interp_hdr = { 0 };
 	struct __brk_elf_phdr *phdrs = NULL;
 	struct __brk_elf_phdr *interp_phdrs = NULL;
+	bool has_interp;
+	user_addr_t tls_tp = 0;
+	const struct __brk_elf_phdr *tls_phdr = NULL;
 	struct file *interp_f = NULL;
 	struct exec_stack_info exec_info = { 0 };
 	user_addr_t run_entry = 0;
@@ -961,19 +1054,13 @@ static int __do_execve(const char *path, struct exec_args *args)
 		exec_info.phdrs = phdrs;
 		exec_info.phnum = elf_hdr.e_phnum;
 		exec_info.phdr_vaddr = lm.phdr_vaddr;
+		tls_phdr = lm.tls;
 		stack_want_x = lm.stack_x;
 		if (!interp_f)
 			run_entry = lm.entry;
 	}
 
-	file_put(f);
-	f = NULL;
-	if (interp_f) {
-		file_put(interp_f);
-		interp_f = NULL;
-	}
-	kfree(interp_phdrs);
-	interp_phdrs = NULL;
+	has_interp = interp_f != NULL;
 
 	new_mm->heap->addr = find_brk(new_mm);
 	new_mm->heap->size = 0;
@@ -983,6 +1070,19 @@ static int __do_execve(const char *path, struct exec_args *args)
 	err = map_stack(new_mm, stack_want_x);
 	if (err)
 		goto err;
+	if (tls_phdr) {
+		err = exec_load_tls(new_mm, tls_phdr, f, &tls_tp);
+		if (err)
+			goto err;
+	}
+	file_put(f);
+	f = NULL;
+	if (interp_f) {
+		file_put(interp_f);
+		interp_f = NULL;
+	}
+	kfree(interp_phdrs);
+	interp_phdrs = NULL;
 
 	{
 		irqstate_t cflags = spin_lock_irqsave(&process->cred_lock);
@@ -1025,6 +1125,8 @@ static int __do_execve(const char *path, struct exec_args *args)
 		signal_exec(process, task);
 		arch_setup_user_entry(task->frame, run_entry, sp, args->argc,
 				      argv_uaddr, envp_uaddr);
+		if (!has_interp && tls_tp)
+			arch_frame_set_user_tp(task->frame, tls_tp);
 		arch_frame_reset_user_fp(task->frame);
 
 		irqstate_t cred_flags = spin_lock_irqsave(&process->cred_lock);

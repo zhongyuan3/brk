@@ -27,6 +27,7 @@ void arch_frame_copy(struct trap_frame *dst, const struct trap_frame *src);
 void arch_frame_reset_user_fp(struct trap_frame *frame);
 void arch_frame_set_ret(struct trap_frame *frame, long value);
 void arch_frame_set_kernel_tp(struct trap_frame *frame, unsigned long value);
+void arch_frame_set_user_tp(struct trap_frame *frame, unsigned long value);
 
 void arch_setup_user_entry(struct trap_frame *frame, user_addr_t pc,
 			   user_addr_t sp, int argc, user_addr_t argv,
