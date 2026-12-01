@@ -855,9 +855,14 @@ static int elf_load_image(struct uvm_space *mm, struct file *f,
 		goto err;
 	}
 
-	if (dyn_seg) {
+	/*
+	 * A dynamic linker owns all relocation processing.  Only static PIE
+	 * images loaded directly by the kernel get base relocations applied
+	 * here.
+	 */
+	if (dyn_seg && !has_interp) {
 		err = apply_base_relocs(mm, f, dyn_seg, loads, nload, pie_base,
-					!has_interp);
+					true);
 		if (err)
 			goto err;
 	}
